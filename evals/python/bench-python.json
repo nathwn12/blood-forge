@@ -1,0 +1,226 @@
+{
+ "rounds": 7,
+ "missing_tools": [],
+ "cases": {
+  "read_head_small": {
+   "tool": "read",
+   "ability": "read",
+   "size": "small",
+   "median_ms": {
+    "read": 37.055
+   },
+   "runs_ms": {
+    "read": [
+     33.432,
+     36.311,
+     37.055,
+     46.138,
+     35.739,
+     38.556,
+     39.393
+    ]
+   },
+   "errors": {}
+  },
+  "replace_small": {
+   "tool": "write",
+   "ability": "write",
+   "size": "small",
+   "median_ms": {
+    "write": 39.157
+   },
+   "runs_ms": {
+    "write": [
+     35.771,
+     40.798,
+     59.999,
+     36.994,
+     39.157,
+     39.762,
+     35.915
+    ]
+   },
+   "errors": {}
+  },
+  "append_small": {
+   "tool": "write",
+   "ability": "write",
+   "size": "small",
+   "median_ms": {
+    "write": 38.203
+   },
+   "runs_ms": {
+    "write": [
+     64.002,
+     39.921,
+     37.362,
+     38.203,
+     35.272,
+     36.295,
+     60.722
+    ]
+   },
+   "errors": {}
+  },
+  "read_mid_medium": {
+   "tool": "read",
+   "ability": "read",
+   "size": "medium",
+   "median_ms": {
+    "read": 36.588
+   },
+   "runs_ms": {
+    "read": [
+     37.109,
+     36.588,
+     32.87,
+     34.996,
+     37.029,
+     34.084,
+     36.994
+    ]
+   },
+   "errors": {}
+  },
+  "grep_literal_medium": {
+   "tool": "regex",
+   "ability": "regex",
+   "size": "medium",
+   "median_ms": {
+    "regex": 50.666
+   },
+   "runs_ms": {
+    "regex": [
+     50.577,
+     52.797,
+     53.631,
+     55.412,
+     50.666,
+     48.87,
+     49.0
+    ]
+   },
+   "errors": {}
+  },
+  "grep_regex_medium": {
+   "tool": "regex",
+   "ability": "regex",
+   "size": "medium",
+   "median_ms": {
+    "regex": 50.994
+   },
+   "runs_ms": {
+    "regex": [
+     48.775,
+     51.729,
+     50.994,
+     54.246,
+     48.76,
+     49.12,
+     53.118
+    ]
+   },
+   "errors": {}
+  },
+  "hash_medium": {
+   "tool": "read",
+   "ability": "read",
+   "size": "medium",
+   "median_ms": {
+    "read": 39.513
+   },
+   "runs_ms": {
+    "read": [
+     48.275,
+     42.07,
+     39.953,
+     39.314,
+     39.513,
+     38.238,
+     38.376
+    ]
+   },
+   "errors": {}
+  },
+  "glob_tree_starstar": {
+   "tool": "glob",
+   "ability": "glob",
+   "size": "medium",
+   "median_ms": {
+    "glob": 48.055
+   },
+   "runs_ms": {
+    "glob": [
+     50.541,
+     47.573,
+     48.423,
+     45.792,
+     47.149,
+     48.968,
+     48.055
+    ]
+   },
+   "errors": {}
+  },
+  "read_tail_huge": {
+   "tool": "read",
+   "ability": "read",
+   "size": "large",
+   "median_ms": {
+    "read": 38.34
+   },
+   "runs_ms": {
+    "read": [
+     40.39,
+     38.34,
+     43.205,
+     43.509,
+     36.614,
+     34.4,
+     32.337
+    ]
+   },
+   "errors": {}
+  },
+  "grep_huge": {
+   "tool": "regex",
+   "ability": "regex",
+   "size": "large",
+   "median_ms": {
+    "regex": 70.706
+   },
+   "runs_ms": {
+    "regex": [
+     70.706,
+     70.157,
+     73.262,
+     70.611,
+     68.53,
+     76.346,
+     75.168
+    ]
+   },
+   "errors": {}
+  },
+  "regex_replace_huge": {
+   "tool": "regex",
+   "ability": "regex",
+   "size": "large",
+   "median_ms": {
+    "regex": 75.098
+   },
+   "runs_ms": {
+    "regex": [
+     135.991,
+     72.702,
+     75.782,
+     74.087,
+     74.747,
+     75.802,
+     75.098
+    ]
+   },
+   "errors": {}
+  }
+ }
+}

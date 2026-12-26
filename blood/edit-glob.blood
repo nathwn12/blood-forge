@@ -1,0 +1,11 @@
+namespace editblood.glob
+
+// editblood-glob: glob (per-tool entry; gate in main.blood).
+// PoolTasks is provided at this entry (Blood allows layers only at main);
+// it is only exercised by the write tool's batch op.
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { std.tasks.PoolTasks } {
+        editblood.run_tool("glob", editblood.all_args())
+    }
+}

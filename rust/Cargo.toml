@@ -4,8 +4,20 @@ version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "editrs"
-path = "src/main.rs"
+name = "editrs-read"
+path = "src/bin/editrs-read.rs"
+
+[[bin]]
+name = "editrs-write"
+path = "src/bin/editrs-write.rs"
+
+[[bin]]
+name = "editrs-regex"
+path = "src/bin/editrs-regex.rs"
+
+[[bin]]
+name = "editrs-glob"
+path = "src/bin/editrs-glob.rs"
 
 [dependencies]
 serde = "1"

@@ -1,0 +1,1214 @@
+namespace editblood
+
+struct Oops {
+    msg: str,
+}
+
+@derive(Copy, Eq)
+enum EncKind {
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+    Latin1,
+}
+
+struct Decoded {
+    text: str,
+    enc: EncKind,
+    bom: bool,
+}
+
+
+fn sha_hex(raw: Vec<u8>) -> str {
+    let b: [u8] = raw
+    std.enc.hex_32(std.crypto.sha256(b))
+}
+
+fn sha12_of(raw: Vec<u8>) -> str {
+    let h: str = sha_hex(raw)
+    h[0..12].clone()
+}
+
+fn has_nul_first(raw: Vec<u8>, limit: u64) -> bool {
+    let b: [u8] = raw
+    let n: u64 = if b.len() < limit { b.len() } else { limit }
+    std.bytes.find_byte(b, 0u64, n, 0u8) < n
+}
+
+fn has_any_bom(raw: Vec<u8>) -> bool {
+    let b: [u8] = raw
+    if b.len() >= 2u64 && b[0u64] == 0xFFu8 && b[1u64] == 0xFEu8 { return true }
+    if b.len() >= 2u64 && b[0u64] == 0xFEu8 && b[1u64] == 0xFFu8 { return true }
+    if b.len() >= 3u64 && b[0u64] == 0xEFu8 && b[1u64] == 0xBBu8 && b[2u64] == 0xBFu8 { return true }
+    false
+}
+
+fn has_utf8_bom(raw: Vec<u8>) -> bool {
+    let b: [u8] = raw
+    b.len() >= 3u64 && b[0u64] == 0xEFu8 && b[1u64] == 0xBBu8 && b[2u64] == 0xBFu8
+}
+
+fn is_valid_utf8(raw: Vec<u8>) -> bool {
+    let b: [u8] = raw
+    (try std.bytes.validate_utf8(b)).is_ok()
+}
+
+fn sniff_enc(raw: Vec<u8>) -> EncKind {
+    let b: [u8] = raw
+    if b.len() >= 2u64 && b[0u64] == 0xFFu8 && b[1u64] == 0xFEu8 { return EncKind.Utf16Le }
+    if b.len() >= 2u64 && b[0u64] == 0xFEu8 && b[1u64] == 0xFFu8 { return EncKind.Utf16Be }
+    if has_utf8_bom(raw) { return EncKind.Utf8 }
+    if is_valid_utf8(raw) { return EncKind.Utf8 }
+    if has_nul_first(raw, 8192u64) { return EncKind.Utf8 }
+    EncKind.Latin1
+}
+
+fn latin1_decode(raw: Vec<u8>) -> str {
+    let b: [u8] = raw
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for byte in b {
+        if byte < 128u8 {
+            out.push_byte(byte)
+        } else {
+            out.push_byte(0xC0u8 | (byte >> 6u8))
+            out.push_byte(0x80u8 | (byte & 63u8))
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn utf16_units(raw: Vec<u8>, le: bool) -> Vec<u16> {
+    let b: [u8] = raw
+    let out: Vec<u16> = Vec.new()
+    let i: u64 = 2u64
+    while i + 1u64 < b.len() {
+        let lo: u16 = b[i].to_u16()
+        let hi: u16 = b[i + 1u64].to_u16()
+        if le {
+            out.push(lo | (hi << 8u16))
+        } else {
+            out.push(hi | (lo << 8u16))
+        }
+        i += 2u64
+    }
+    out
+}
+
+fn decode_utf16_raw(raw: Vec<u8>, path: str, enc: EncKind) -> Decoded fails { Oops } {
+    let le: bool = enc is EncKind.Utf16Le
+    if (raw.len() - 2u64) % 2u64 == 1u64 {
+        fail Oops { msg: "${path}: cannot decode as utf-16 text" }
+    }
+    let units: Vec<u16> = utf16_units(raw, le)
+    match (try std.utf16.utf16_to_utf8_strict(units)) {
+        .Ok(t) => Decoded { text: t, enc: enc, bom: true },
+        .Err(_) => fail Oops { msg: "${path}: cannot decode as utf-16 text" },
+    }
+}
+
+fn decode_raw(raw: Vec<u8>, path: str) -> Decoded fails { Oops } {
+    if raw.len() >= 2u64 && raw[0u64] == 0xFFu8 && raw[1u64] == 0xFEu8 {
+        return decode_utf16_raw(raw, path, EncKind.Utf16Le)?
+    }
+    if raw.len() >= 2u64 && raw[0u64] == 0xFEu8 && raw[1u64] == 0xFFu8 {
+        return decode_utf16_raw(raw, path, EncKind.Utf16Be)?
+    }
+    let start: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+    let b: [u8] = raw
+    match (try std.text.from_utf8_slice(b[start..b.len()])) {
+        .Ok(t) => Decoded { text: t, enc: EncKind.Utf8, bom: start == 3u64 },
+        .Err(_) => {
+            if has_nul_first(raw, 8192u64) {
+                fail Oops { msg: "${path}: cannot decode as utf-8 text" }
+            }
+            Decoded { text: latin1_decode(raw), enc: EncKind.Latin1, bom: false }
+        },
+    }
+}
+
+fn decode_raw_enc(raw: Vec<u8>, path: str, enc: EncKind) -> Decoded fails { Oops } {
+    match enc {
+        EncKind.Utf16Le | EncKind.Utf16Be => {
+            let le: bool = enc is EncKind.Utf16Le
+            if (raw.len() - 2u64) % 2u64 == 1u64 {
+                fail Oops { msg: "${path}: cannot decode as utf-16 text" }
+            }
+            let units: Vec<u16> = utf16_units(raw, le)
+            match (try std.utf16.utf16_to_utf8_strict(units)) {
+                .Ok(t) => Decoded { text: t, enc: enc, bom: true },
+                .Err(_) => fail Oops { msg: "${path}: cannot decode as utf-16 text" },
+            }
+        },
+        EncKind.Latin1 => Decoded { text: latin1_decode(raw), enc: enc, bom: false },
+        EncKind.Utf8 => {
+            let start: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+            let b: [u8] = raw
+            match (try std.text.from_utf8_slice(b[start..b.len()])) {
+                .Ok(t) => Decoded { text: t, enc: enc, bom: has_utf8_bom(raw) },
+                .Err(_) => fail Oops { msg: "${path}: cannot decode as utf-8 text" },
+            }
+        },
+    }
+}
+
+fn contains_nul_byte(text: str) -> bool {
+    let b: [u8] = text
+    std.bytes.find_byte(b, 0u64, b.len(), 0u8) < b.len()
+}
+
+fn decode_clean(raw: Vec<u8>, path: str) -> Decoded fails { Oops } {
+    if raw.len() >= 2u64 && raw[0u64] == 0xFFu8 && raw[1u64] == 0xFEu8 {
+        let dec: Decoded = decode_utf16_raw(raw, path, EncKind.Utf16Le)?
+        if contains_nul_byte(dec.text) {
+            fail Oops { msg: "${path}: binary file (refusing to decode as text)" }
+        }
+        return dec
+    }
+    if raw.len() >= 2u64 && raw[0u64] == 0xFEu8 && raw[1u64] == 0xFFu8 {
+        let dec: Decoded = decode_utf16_raw(raw, path, EncKind.Utf16Be)?
+        if contains_nul_byte(dec.text) {
+            fail Oops { msg: "${path}: binary file (refusing to decode as text)" }
+        }
+        return dec
+    }
+    if has_nul_first(raw, 8192u64) {
+        fail Oops { msg: "${path}: binary file (refusing to decode as text)" }
+    }
+    let start: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+    let b: [u8] = raw
+    match (try std.text.from_utf8_slice(b[start..b.len()])) {
+        .Ok(t) => Decoded { text: t, enc: EncKind.Utf8, bom: start == 3u64 },
+        .Err(_) => {
+            if start > 0u64 {
+                fail Oops { msg: "${path}: cannot decode as utf-8 text" }
+            }
+            Decoded { text: latin1_decode(raw), enc: EncKind.Latin1, bom: false }
+        },
+    }
+}
+
+fn strip_feff(text: str) -> str {
+    if text.len() == 0u64 { return text.clone() }
+    let d: std.text.Decoded = text.decode_char(0u64)
+    let cp: u32 = d.c
+    if cp == 0xFEFFu32 {
+        text[d.len..text.len()].clone()
+    } else {
+        text.clone()
+    }
+}
+
+fn encode_text(text: str, enc: EncKind) -> Vec<u8> fails { Oops } {
+    match enc {
+        EncKind.Utf16Le | EncKind.Utf16Be => {
+            let t: str = strip_feff(text)
+            let le: bool = enc is EncKind.Utf16Le
+            let units: Vec<u16> = std.utf16.utf8_to_utf16(t)
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            if le {
+                out.push_byte(0xFFu8)
+                out.push_byte(0xFEu8)
+            } else {
+                out.push_byte(0xFEu8)
+                out.push_byte(0xFFu8)
+            }
+            for i in 0..units.len() {
+                let u: u16 = units[i]
+                let lo: u8 = u.to_u8()
+                let hi: u8 = (u >> 8u16).to_u8()
+                if le {
+                    out.push_byte(lo)
+                    out.push_byte(hi)
+                } else {
+                    out.push_byte(hi)
+                    out.push_byte(lo)
+                }
+            }
+            out.into_vec()
+        },
+        EncKind.Latin1 => {
+            let t: str = strip_feff(text)
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let at: u64 = 0u64
+            while at < t.len() {
+                let d: std.text.Decoded = t.decode_char(at)
+                let cp: u32 = d.c
+                if cp > 0xFFu32 {
+                    fail Oops { msg: "cannot encode as latin-1 text" }
+                }
+                out.push_byte(cp.to_u8())
+                at += d.len
+            }
+            out.into_vec()
+        },
+        EncKind.Utf8 => {
+            let feff: bool = text.len() > 0u64 && text.decode_char(0u64).c == 0xFEFFu32
+            if feff { std.bytes.of_str(strip_feff(text)) } else { std.bytes.of_str(text) }
+        },
+    }
+}
+
+fn ascii_lower(s: str) -> str {
+    let b: [u8] = s
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for byte in b {
+        if byte >= 65u8 && byte <= 90u8 {
+            out.push_byte(byte + 32u8)
+        } else {
+            out.push_byte(byte)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn dominant_crlf(text: str) -> bool {
+    text.contains("\r\n")
+}
+
+fn to_file_nl(frag: str, crlf: bool) -> str {
+    let f1: str = frag.replace("\r\n", "\n")
+    let f2: str = f1.replace("\r", "\n")
+    if crlf { f2.replace("\n", "\r\n") } else { f2 }
+}
+
+fn split_lines(text: str) -> Vec<str> {
+    let b: [u8] = text
+    let out: Vec<str> = Vec.new()
+    let n: u64 = b.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = b[i]
+        if c == 10u8 || c == 13u8 {
+            out.push(text[start..i].clone())
+            if c == 13u8 && i + 1u64 < n && b[i + 1u64] == 10u8 {
+                i += 1u64
+            }
+            i += 1u64
+            start = i
+        } else {
+            i += 1u64
+        }
+    }
+    if start < n {
+        out.push(text[start..n].clone())
+    }
+    out
+}
+
+fn char_count(s: str) -> u64 {
+    let at: u64 = 0u64
+    let n: u64 = 0u64
+    while at < s.len() {
+        let d: std.text.Decoded = s.decode_char(at)
+        at += d.len
+        n += 1u64
+    }
+    n
+}
+
+fn first_chars(s: str, k: u64) -> str {
+    let at: u64 = 0u64
+    let n: u64 = 0u64
+    while n < k && at < s.len() {
+        let d: std.text.Decoded = s.decode_char(at)
+        at += d.len
+        n += 1u64
+    }
+    s[0..at].clone()
+}
+
+fn elide_line(line: str) -> str {
+    let b: [u8] = line
+    if b.len() <= 200u64 { return line.clone() }
+    let n: u64 = char_count(line)
+    if n <= 200u64 { return line.clone() }
+    let head: str = first_chars(line, 200u64)
+    "${head}...[+${n - 200u64} chars]"
+}
+
+fn chars_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = Vec.new()
+    for c: u32 in s.chars() {
+        out.push(c)
+    }
+    out
+}
+
+fn find_sub(hay: [u8], needle: [u8], from: u64) -> u64 {
+    if needle.len() == 0u64 { return from }
+    std.bytes.find(hay, from, hay.len(), needle)
+}
+
+fn count_sub(text: str, needle: str) -> u64 {
+    let hay: [u8] = text
+    let ned: [u8] = needle
+    let count: u64 = 0u64
+    let pos: u64 = 0u64
+    while pos <= hay.len() {
+        let at: u64 = find_sub(hay, ned, pos)
+        if at >= hay.len() { break }
+        count += 1u64
+        pos = at + ned.len()
+    }
+    count
+}
+
+fn replace_all_bytes(text: str, old: str, new: str) -> str {
+    let hay: [u8] = text
+    let ned: [u8] = old
+    let rep: [u8] = new
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let pos: u64 = 0u64
+    loop {
+        let at: u64 = find_sub(hay, ned, pos)
+        if at >= hay.len() {
+            out.push_bytes(hay[pos..hay.len()])
+            break
+        }
+        out.push_bytes(hay[pos..at])
+        out.push_bytes(rep)
+        pos = at + ned.len()
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn trim_owned(s: str) -> str {
+    s.trim().clone()
+}
+
+fn parse_i64_loose(s: str) -> Option<i64> {
+    let t: str = trim_owned(s)
+    try { std.num.parse_i64(t)? }
+}
+
+fn parse_u64_loose(s: str) -> Option<u64> {
+    let t: str = trim_owned(s)
+    try { std.num.parse_u64(t)? }
+}
+
+fn parse_f64_loose(s: str) -> Option<f64> {
+    let t: str = trim_owned(s)
+    try { std.num.parse_f64(t)? }
+}
+
+fn rd_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Oops } {
+    match (try std.sys.Fs.read(path)) {
+        .Ok(b) => b,
+        .Err(e) => fail Oops { msg: "$e" },
+    }
+}
+
+fn exists_b(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.exists(path)) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+}
+
+fn mkdirs_path(dir: str) needs { std.sys.Fs } {
+    let b: [u8] = dir
+    let n: u64 = b.len()
+    let i: u64 = 0u64
+    while i < n {
+        let j: u64 = i
+        while j < n && b[j] != 47u8 && b[j] != 92u8 {
+            j += 1u64
+        }
+        if j > i {
+            let prefix: str = dir[0..j].clone()
+            let is_drive: bool = prefix.len() == 2u64 && prefix.ends_with(":")
+            if !is_drive && prefix != "." {
+                let _ = try std.sys.Fs.create_dir(prefix)
+            }
+        }
+        i = j + 1u64
+    }
+}
+
+fn mkdirs_parent(path: str) needs { std.sys.Fs } {
+    let b: [u8] = path
+    let n: u64 = b.len()
+    let li: Option<u64> = .None
+    for i in 0..n {
+        if b[i] == 47u8 || b[i] == 92u8 {
+            li = .Some(i)
+        }
+    }
+    match li {
+        .Some(idx) => {
+            if idx > 0u64 {
+                let dir: str = path[0..idx].clone()
+                if !exists_b(dir) {
+                    mkdirs_path(dir)
+                }
+            }
+        },
+        .None => (),
+    }
+}
+
+fn lstat_ok(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+fn is_symlink_b(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.read_link(path)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+// Resolve a symlink path to its real target (chains followed by Fs.resolve).
+// A dangling symlink is a clean error here, before anything is touched:
+// the link itself is never replaced by the temp+rename write below.
+fn resolve_effective(path: str) -> str needs { std.sys.Fs } fails { Oops } {
+    if !is_symlink_b(path) { return path.clone() }
+    match (try std.sys.Fs.resolve(path)) {
+        .Ok(r) => {
+            if lstat_ok(r) {
+                r
+            } else {
+                fail Oops { msg: "${path}: cannot resolve symlink target (dangling symlink)" }
+            }
+        },
+        .Err(e) => fail Oops { msg: "${path}: cannot resolve symlink target: $e" },
+    }
+}
+
+fn str_has_feff_bom(text: str) -> bool {
+    let b: [u8] = text
+    b.len() >= 3u64 && b[0u64] == 0xEFu8 && b[1u64] == 0xBBu8 && b[2u64] == 0xBFu8
+}
+
+// ---- cross-process target locks ----
+// Serialize read-modify-write per target path across processes.
+// One sidecar file %TEMP%\forgers-locks\spans.lock carries 1-byte OS byte-range
+// locks (std.sys.Fs.lock RangeExclusive -> LockFileEx). Each target path maps to
+// an 8-byte-aligned offset derived from the SHA-256 of its lowercased normalized
+// absolute path. One shared handle can hold many ranges, so a 50-file batch pays
+// one open instead of 50. RangeExclusive reports WouldBlock rather than blocking
+// on this platform, so lock_range retries with a 1ms sleep. Locks die with the
+// handle or process; the lock file is never deleted. Keys are per path (symlink
+// and hardlink aliases of one inode are distinct keys).
+
+fn lock_dir_from_env() -> str needs { std.sys.Env } {
+    let base: str = ""
+    for n in ["TEMP", "TMP", "TMPDIR"] {
+        if base.len() == 0u64 {
+            match std.sys.Env.var_non_empty(n) {
+                .Some(v) => {
+                    if v.len() > 0u64 { base = v.clone() }
+                },
+                .None => (),
+            }
+        }
+    }
+    if base.len() == 0u64 { base = ".".clone() }
+    let bl: u64 = base.len()
+    if bl > 1u64 {
+        let bb: [u8] = base
+        if bb[bl - 1u64] == 92u8 || bb[bl - 1u64] == 47u8 {
+            base = base[0..bl - 1u64].clone()
+        }
+    }
+    base
+}
+
+fn path_is_abs(p: str) -> bool {
+    let b: [u8] = p
+    if b.len() >= 2u64 && b[1] == 58u8 { return true }
+    if b.len() >= 1u64 && (b[0] == 92u8 || b[0] == 47u8) { return true }
+    false
+}
+
+// Lexical Windows path normalization: unify separators, drop "." segments and
+// redundant separators, fold "..". std.path.normalize is POSIX-flavored and
+// leaves backslash paths untouched, and std.path.resolve is ~0.4ms per path.
+fn win_norm_path(p: str) -> str {
+    let b: [u8] = p
+    let n: u64 = b.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    if n >= 2u64 && b[1] == 58u8 {
+        out.push_byte(b[0])
+        out.push_byte(58u8)
+        i = 2u64
+        if i < n && (b[i] == 92u8 || b[i] == 47u8) {
+            out.push_byte(92u8)
+            i = i + 1u64
+        }
+    } else if n >= 1u64 && (b[0] == 92u8 || b[0] == 47u8) {
+        out.push_byte(92u8)
+        i = 1u64
+    }
+    let segs: Vec<str> = Vec.new()
+    while i < n {
+        while i < n && (b[i] == 92u8 || b[i] == 47u8) { i = i + 1u64 }
+        let s: u64 = i
+        while i < n && b[i] != 92u8 && b[i] != 47u8 { i = i + 1u64 }
+        if i > s {
+            let seg: str = std.text.from_utf8_lossy(b[s..i])
+            if seg == "." {
+                ()
+            } else if seg == ".." {
+                if segs.len() > 0u64 { segs.truncate(segs.len() - 1u64) }
+            } else {
+                segs.push(seg)
+            }
+        }
+    }
+    let j: u64 = 0u64
+    while j < segs.len() {
+        if j > 0u64 { out.push_byte(92u8) }
+        let sb: [u8] = segs[j].clone()
+        for c in sb { out.push_byte(c) }
+        j = j + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn lock_key_of(target: str, ldir: LockCtx) -> str needs { std.sys.Fs } {
+    let joined: str = if path_is_abs(target.clone()) {
+        target.clone()
+    } else {
+        let base: str = if ldir.cwd.len() > 0u64 {
+            ldir.cwd.clone()
+        } else {
+            match (try std.path.resolve(".")) {
+                .Ok(r) => r,
+                .Err(_) => ".".clone(),
+            }
+        }
+        "${base}\\${target}"
+    }
+    ascii_lower(win_norm_path(joined))
+}
+
+struct LockCtx {
+    dir: str,
+    cwd: str,
+}
+
+fn lock_ctx_init(dir: str) -> LockCtx {
+    // No syscalls here: cwd is resolved lazily only when a target path is
+    // relative, and lock_open creates the lock directory on first use.
+    LockCtx { dir: dir.clone(), cwd: "" }
+}
+
+fn lock_ctx_with_cwd(ldir: LockCtx) -> LockCtx needs { std.sys.Fs } {
+    let cwd: str = match (try std.path.resolve(".")) {
+        .Ok(r) => r,
+        .Err(_) => ".".clone(),
+    }
+    LockCtx { dir: ldir.dir.clone(), cwd: cwd }
+}
+
+fn lock_offset_of(key: str) -> u64 {
+    let kb: [u8] = key
+    let h: [u8; 32] = std.crypto.sha256(kb)
+    let v: u64 = 0u64
+    for i in 0..7u64 {
+        v = (v << 8u64) | h[i].to_u64()
+    }
+    (v << 3u64) | 8u64
+}
+
+fn lock_open(ldir: LockCtx) -> std.os.Fd needs { std.sys.Fs } fails { Oops } {
+    let lp: str = "${ldir.dir}\\forgers-locks\\spans.lock"
+    let opened: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open(lp.clone(), std.sys.OpenHow.ReadWriteCreate)
+    match opened {
+        .Ok(f) => f,
+        .Err(_) => {
+            let dir: str = "${ldir.dir}\\forgers-locks"
+            match (try std.sys.Fs.make_dir_all(dir.clone())) {
+                .Ok(_) => (),
+                .Err(e) => {
+                    if !exists_b(dir.clone()) {
+                        fail Oops { msg: "lock dir ${dir}: $e" }
+                    }
+                },
+            }
+            match (try std.sys.Fs.open(lp, std.sys.OpenHow.ReadWriteCreate)) {
+                .Ok(f2) => f2,
+                .Err(e2) => fail Oops { msg: "lock open: $e2" },
+            }
+        },
+    }
+}
+
+fn lock_range(fd: std.os.Fd, key: str) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
+    let off: u64 = lock_offset_of(key)
+    let done: bool = false
+    while !done {
+        match (try std.sys.Fs.lock(fd, std.os.FlockMode.RangeExclusive { start: off, len: 1u64 })) {
+            .Ok(_) => done = true,
+            .Err(e) => {
+                if e.kind is std.sys.IoKind.WouldBlock {
+                    std.sys.Clock.sleep(std.time.millis(1i64))
+                } else {
+                    fail Oops { msg: "lock: ${e}" }
+                }
+            },
+        }
+    }
+}
+
+fn lock_close(move fd: std.os.Fd) needs { std.sys.Fs } {
+    std.sys.Fs.close_quiet(move fd)
+}
+
+fn write_atomic(path: str, text: str, backup: bool, sync: bool, enc: EncKind, orig_raw: Vec<u8>, has_orig: bool) -> () needs { std.sys.Fs } fails { Oops } {
+    let enc_owned: Vec<u8> = if enc is EncKind.Utf8 { Vec.new() } else { encode_text(text, enc)? }
+    let data: [u8] = if enc is EncKind.Utf8 {
+        let tb: [u8] = text
+        if str_has_feff_bom(text) { tb[3..tb.len()] } else { tb }
+    } else {
+        let ob: [u8] = enc_owned
+        ob
+    }
+    // One lstat covers exists + symlink + nlink (the common non-symlink case
+    // previously paid read_link + two stats here).
+    let effective: str = path.clone()
+    let eff_exists: bool = false
+    let nlink: u64 = 0u64
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(st) => {
+            if st.kind is std.sys.FileKind.Symlink {
+                effective = resolve_effective(path)?
+                match (try std.sys.Fs.stat(effective)) {
+                    .Ok(st2) => {
+                        eff_exists = true
+                        nlink = st2.nlink
+                    },
+                    .Err(_) => (),
+                }
+            } else {
+                eff_exists = true
+                nlink = st.nlink
+            }
+        },
+        .Err(_) => (),
+    }
+    if backup && eff_exists {
+        let orig_owned: Vec<u8> = if has_orig { Vec.new() } else { rd_bytes(effective)? }
+        let orig: [u8] = if has_orig {
+            let ob: [u8] = orig_raw
+            ob
+        } else {
+            let ob2: [u8] = orig_owned
+            ob2
+        }
+        let bp: str = "${effective}.pre-edit.bak"
+        match (try std.sys.Fs.write_atomic(bp, orig)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    }
+    if !eff_exists {
+        mkdirs_parent(effective)
+    }
+    if eff_exists && nlink > 1u64 {
+        // Hardlinked target: write in place so every link observes the new
+        // bytes (a temp+rename would silently break the link set).
+        let fd: std.os.Fd = match (try std.sys.Fs.open(effective, std.sys.OpenHow.Truncate)) {
+            .Ok(f) => f,
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+        let wres: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, data)
+        let serr: str = ""
+        match wres {
+            .Ok(_) => {
+                if sync {
+                    match (try std.sys.Fs.sync(fd, std.os.SyncMode.Stable)) {
+                        .Ok(_) => (),
+                        .Err(e) => serr = "$e",
+                    }
+                }
+            },
+            .Err(e) => serr = "$e",
+        }
+        std.sys.Fs.close_quiet(move fd)
+        if serr.len() > 0u64 {
+            fail Oops { msg: serr }
+        }
+        return ()
+    }
+    if sync {
+        match (try std.sys.Fs.write_durable(effective, data, std.os.SyncMode.Stable)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    } else {
+        match (try std.sys.Fs.write_atomic(effective, data)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    }
+}
+
+struct FileState {
+    path: str,
+    existed: bool,
+    inmem: bool,
+    orig_text: str,
+    orig_raw: Vec<u8>,
+    current: str,
+    enc: EncKind,
+    backup: bool,
+    sync: bool,
+    deleted: bool = false,
+    renamed_away: bool = false,
+    move_from: str = "",
+    rename_snapshot: str = "",
+    revived: bool = false,
+    delete_backup: bool = true,
+}
+
+struct BatchAction {
+    kind: str = "",
+    path: str = "",
+    to_path: str = "",
+    backup: bool = true,
+    snapshot: str = "",
+    src_orig_text: str = "",
+    src_orig_raw: Vec<u8> = [],
+    src_has_orig: bool = false,
+    src_backup: bool = true,
+    src_sync: bool = true,
+    enc: EncKind = EncKind.Utf8,
+}
+
+fn state_for_opt(path: str, keep_orig: bool) -> FileState needs { std.sys.Fs } fails { Oops } {
+    match (try std.sys.Fs.read(path)) {
+        .Ok(raw) => {
+            let dec: Decoded = decode_clean(raw, path)?
+            let orig_t: str = if keep_orig { dec.text.clone() } else { "" }
+            FileState {
+                path: path.clone(),
+                existed: true,
+                inmem: true,
+                orig_text: orig_t,
+                orig_raw: raw,
+                current: dec.text,
+                enc: dec.enc,
+                backup: true,
+                sync: true,
+            }
+        },
+        .Err(e) => {
+            if exists_b(path) {
+                fail Oops { msg: "$e" }
+            }
+            FileState {
+                path: path.clone(),
+                existed: false,
+                inmem: false,
+                orig_text: "",
+                orig_raw: Vec.new(),
+                current: "",
+                enc: EncKind.Utf8,
+                backup: true,
+                sync: true,
+            }
+        },
+    }
+}
+
+fn state_for(path: str) -> FileState needs { std.sys.Fs } fails { Oops } {
+    state_for_opt(path, true)?
+}
+
+fn check_op_hash(st: FileState, op: Op) -> () fails { Oops } {
+    if op.hash_prefix.len() == 0u64 { return }
+    let want: str = ascii_lower(op.hash_prefix)
+    let cands: Vec<str> = Vec.new()
+    if st.existed {
+        cands.push(sha_hex(st.orig_raw))
+    }
+    if st.inmem {
+        let bytes: Vec<u8> = encode_text(st.current, st.enc)?
+        cands.push(sha_hex(bytes))
+    }
+    if cands.len() == 0u64 {
+        fail Oops { msg: "${st.path}: hash guard failed (file does not exist, expected prefix ${op.hash_prefix})" }
+    }
+    for c in cands {
+        if c.starts_with(want) { return }
+    }
+    let first12: str = cands[0u64][0..12].clone()
+    fail Oops { msg: "${st.path}: hash guard failed (expected prefix ${op.hash_prefix}, actual ${first12})" }
+}
+
+
+struct Op {
+    kind: str = "",
+    path: str = "",
+    old: str = "",
+    new: str = "",
+    has_old: bool = false,
+    has_new: bool = false,
+    old_file: str = "",
+    new_file: str = "",
+    count_spec: str = "1",
+    hash_prefix: str = "",
+    backup: bool = true,
+    sync: bool = true,
+    has_backup_field: bool = false,
+    has_sync_field: bool = false,
+    key: str = "",
+    has_key: bool = false,
+    value: std.json.Value = std.json.Value.Null,
+    type_name: str = "auto",
+    text: str = "",
+    has_text: bool = false,
+    from_file: str = "",
+    pattern: str = "",
+    files: Vec<str> = [],
+    head: i64 = 0,
+    has_head: bool = false,
+    tail: i64 = 0,
+    has_tail: bool = false,
+    lines: str = "",
+    has_lines: bool = false,
+    full: bool = false,
+    ignore_case: bool = false,
+    maxv: i64 = 200,
+    has_max: bool = false,
+    argv: Vec<str> = [],
+    has_argv: bool = false,
+    cmd: str = "",
+    has_cmd: bool = false,
+    timeout_sec: f64 = 120.0,
+    input: str = "",
+    has_input: bool = false,
+    cwd: str = "",
+    dry_run: bool = false,
+    count_only: bool = false,
+    echo_text: str = "",
+    to_path: str = "",
+    has_to_path: bool = false,
+    glob_pat: str = "",
+    has_pattern: bool = false,
+    patterns: Vec<str> = [],
+    root: str = "",
+}
+
+fn jpresent(v: std.json.Value, key: str) -> bool {
+    match jfield(v, key) {
+        .Some(x) => !(x is .Null),
+        .None => false,
+    }
+}
+
+fn jget_str_alias(v: std.json.Value, keys: Vec<str>) -> Option<str> {
+    for k in keys {
+        match jfield(v, k) {
+            .Some(x) => {
+                if !(x is .Null) {
+                    let s: str = jstr_of(x)
+                    if s.len() > 0u64 { return .Some(s) }
+                }
+            },
+            .None => (),
+        }
+    }
+    .None
+}
+
+fn jnum_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match jfield(v, key) {
+        .Some(x) => match x.as_i64() {
+            .Some(n) => .Some(n),
+            .None => match x.as_f64() {
+                .Some(f) => .Some(f.to_i64()),
+                .None => match x.as_str() {
+                    .Some(s) => parse_i64_loose(s),
+                    .None => .None,
+                },
+            },
+        },
+        .None => .None,
+    }
+}
+
+fn jstr_field(v: std.json.Value, key: str) -> str {
+    match jfield(v, key) {
+        .Some(x) => jstr_of(x),
+        .None => "",
+    }
+}
+
+fn list_of_strs(x: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    match x {
+        .List { items } => {
+            for j in 0..items.len() {
+                out.push(jstr_of(items.get(j).clone()))
+            }
+        },
+        .Str { value } => out.push(value.clone()),
+        .Null | .Bool { .. } | .Number { .. } | .Object { .. } => (),
+    }
+    out
+}
+
+fn op_from_json(v: std.json.Value) -> Op {
+    let op: Op = Op {}
+    op.kind = match jget_str_alias(v, ["op", "kind"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    op.path = match jget_str_alias(v, ["path", "file"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    if jpresent(v, "old") {
+        op.old = jstr_field(v, "old")
+        op.has_old = true
+    }
+    if jpresent(v, "new") {
+        op.new = jstr_field(v, "new")
+        op.has_new = true
+    }
+    op.old_file = match jget_str_alias(v, ["old_file"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    op.new_file = match jget_str_alias(v, ["new_file"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    if jpresent(v, "count") {
+        op.count_spec = jstr_field(v, "count")
+    }
+    op.hash_prefix = match jget_str_alias(v, ["hash", "expect_hash", "expected_hash", "hash_prefix"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    let bk: Option<std.json.Value> = jfield(v, "backup")
+    if bk is .Some(bv) {
+        if !(bv is .Null) {
+            op.has_backup_field = true
+            match bv.as_bool() {
+                .Some(b) => {
+                    if !b { op.backup = false }
+                },
+                .None => (),
+            }
+        }
+    }
+    let sy: Option<std.json.Value> = jfield(v, "sync")
+    if sy is .Some(sv) {
+        if !(sv is .Null) {
+            op.has_sync_field = true
+            match sv.as_bool() {
+                .Some(b) => {
+                    if !b { op.sync = false }
+                },
+                .None => (),
+            }
+        }
+    }
+    if jpresent(v, "key") {
+        op.key = jstr_field(v, "key")
+        op.has_key = true
+    }
+    match jfield(v, "value") {
+        .Some(x) => op.value = x,
+        .None => (),
+    }
+    match jget_str_alias(v, ["type"]) {
+        .Some(s) => op.type_name = s,
+        .None => (),
+    }
+    if jpresent(v, "text") {
+        op.text = jstr_field(v, "text")
+        op.has_text = true
+    }
+    op.from_file = match jget_str_alias(v, ["from", "from_file"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    match jget_str_alias(v, ["to", "dest", "new_path", "destination"]) {
+        .Some(s) => {
+            op.to_path = s
+            op.has_to_path = true
+        },
+        .None => (),
+    }
+    op.pattern = match jget_str_alias(v, ["pattern"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    if jpresent(v, "pattern") {
+        op.has_pattern = true
+    }
+    match jfield(v, "files") {
+        .Some(x) => op.files = list_of_strs(x),
+        .None => {
+            if op.path.len() > 0u64 {
+                op.files.push(op.path.clone())
+            }
+        },
+    }
+    match jnum_i64(v, "head") {
+        .Some(n) => {
+            op.head = n
+            op.has_head = true
+        },
+        .None => (),
+    }
+    match jnum_i64(v, "tail") {
+        .Some(n) => {
+            op.tail = n
+            op.has_tail = true
+        },
+        .None => (),
+    }
+    if jpresent(v, "lines") {
+        op.lines = jstr_field(v, "lines")
+        op.has_lines = true
+    }
+    match jfield(v, "full") {
+        .Some(x) => op.full = jtruthy(x),
+        .None => (),
+    }
+    for flag_key in ["ignore_case", "i", "case_insensitive"] {
+        match jfield(v, flag_key) {
+            .Some(x) => {
+                if jtruthy(x) { op.ignore_case = true }
+            },
+            .None => (),
+        }
+    }
+    match jnum_i64(v, "max") {
+        .Some(n) => {
+            op.maxv = n
+            op.has_max = true
+        },
+        .None => match jnum_i64(v, "max_matches") {
+            .Some(n) => {
+                op.maxv = n
+                op.has_max = true
+            },
+            .None => (),
+        },
+    }
+    match jfield(v, "argv") {
+        .Some(x) => {
+            if !(x is .Null) {
+                op.has_argv = true
+                op.argv = list_of_strs(x)
+            }
+        },
+        .None => (),
+    }
+    match jfield(v, "cmd") {
+        .Some(x) => {
+            if !(x is .Null) {
+                op.cmd = jstr_of(x)
+                op.has_cmd = true
+            }
+        },
+        .None => match jfield(v, "command") {
+            .Some(x) => {
+                if !(x is .Null) {
+                    op.cmd = jstr_of(x)
+                    op.has_cmd = true
+                }
+            },
+            .None => (),
+        },
+    }
+    match jfield(v, "timeout") {
+        .Some(x) => match x.as_f64() {
+            .Some(f) => op.timeout_sec = f,
+            .None => match x.as_str() {
+                .Some(s) => match parse_f64_loose(s) {
+                    .Some(f) => op.timeout_sec = f,
+                    .None => (),
+                },
+                .None => (),
+            },
+        },
+        .None => (),
+    }
+    if jpresent(v, "input") {
+        op.input = jstr_field(v, "input")
+        op.has_input = true
+    }
+    op.cwd = match jget_str_alias(v, ["cwd"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    match jfield(v, "dry_run") {
+        .Some(x) => {
+            if jtruthy(x) { op.dry_run = true }
+        },
+        .None => (),
+    }
+    match jfield(v, "dry-run") {
+        .Some(x) => {
+            if jtruthy(x) { op.dry_run = true }
+        },
+        .None => (),
+    }
+    if !op.has_new {
+        if jpresent(v, "repl") {
+            op.new = jstr_field(v, "repl")
+            op.has_new = true
+        } else if jpresent(v, "replacement") {
+            op.new = jstr_field(v, "replacement")
+            op.has_new = true
+        }
+    }
+    op.glob_pat = jstr_field(v, "glob")
+    op.root = match jget_str_alias(v, ["root"]) {
+        .Some(s) => s,
+        .None => "",
+    }
+    match jfield(v, "patterns") {
+        .Some(x) => op.patterns = list_of_strs(x),
+        .None => {
+            if op.pattern.len() > 0u64 {
+                op.patterns.push(op.pattern.clone())
+            }
+        },
+    }
+    if jpresent(v, "text") {
+        op.echo_text = jstr_field(v, "text")
+    } else if jpresent(v, "echo") {
+        op.echo_text = jstr_field(v, "echo")
+    } else if jpresent(v, "message") {
+        op.echo_text = jstr_field(v, "message")
+    }
+    op
+}
+
+
+// ---- io helpers ----
+
+fn read_all_stdin() -> Vec<u8> needs { std.sys.Stdio } fails { Oops } {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        let n: u64 = match (try std.sys.Stdio.read_in(mut buf)) {
+            .Ok(n) => n,
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+        if n == 0u64 { break }
+    }
+    buf.into_vec()
+}
+
+fn out_str(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(s))
+}
+
+fn err_line(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+

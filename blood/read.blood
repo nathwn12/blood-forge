@@ -1,0 +1,1030 @@
+namespace editblood
+
+fn parse_lines_spec(spec: str, total: u64) -> (u64, u64) fails { Oops } {
+    let b: [u8] = spec
+    let at: u64 = std.bytes.find_byte(b, 0u64, b.len(), 45u8)
+    let left: str = if at < b.len() { spec[0..at].clone() } else { spec.clone() }
+    let right: str = if at < b.len() { spec[at + 1u64..b.len()].clone() } else { "".clone() }
+    let lt: str = trim_owned(left)
+    let rt: str = trim_owned(right)
+    let start1: u64 = if lt.len() == 0u64 {
+        1u64
+    } else {
+        match parse_i64_loose(lt) {
+            .Some(n) => if n < 1i64 { 1u64 } else { n.to_u64() },
+            .None => fail Oops { msg: "invalid lines spec '${spec}'" },
+        }
+    }
+    let endv: u64 = if rt.len() == 0u64 {
+        total
+    } else {
+        match parse_i64_loose(rt) {
+            .Some(n) => if n < 0i64 { 0u64 } else { n.to_u64() },
+            .None => fail Oops { msg: "invalid lines spec '${spec}'" },
+        }
+    }
+    let s0: u64 = if start1 - 1u64 < total { start1 - 1u64 } else { total }
+    let e0: u64 = if endv < total { endv } else { total }
+    if e0 < s0 { (s0, s0) } else { (s0, e0) }
+}
+
+// ---- streaming windowed read (CLI read fast path) ----
+// Mirrors the other wrappers: an 8KB header guard first, then forward scan
+// stops at the window end (head/lines) or backward segments from EOF (tail).
+// Any doubt (UTF-16 tier, NUL or invalid UTF-8 in the guard, a bad lines
+// spec, any I/O error) returns .None and the caller falls back to the
+// unchanged whole-file core_read, which reproduces the exact old errors.
+
+fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64) needs { std.sys.Fs } {
+    let glen: u64 = if size < 8192u64 { size } else { 8192u64 }
+    let gb: std.bytes.Bytes = std.bytes.Bytes.new()
+    let n: u64 = match (try std.sys.Fs.read_at(fd, 0u64, glen, mut gb)) {
+        .Ok(c) => c,
+        .Err(_) => return (false, 0u64),
+    }
+    let b: [u8] = gb.view_of()
+    if n >= 2u64 && ((b[0u64] == 255u8 && b[1u64] == 254u8) || (b[0u64] == 254u8 && b[1u64] == 255u8)) {
+        return (false, 0u64)
+    }
+    let start0: u64 = if n >= 3u64 && b[0u64] == 239u8 && b[1u64] == 187u8 && b[2u64] == 191u8 { 3u64 } else { 0u64 }
+    let i: u64 = start0
+    while i < n {
+        if b[i] == 0u8 { return (false, 0u64) }
+        i += 1u64
+    }
+    match (try std.text.from_utf8_slice(b[start0..n])) {
+        .Ok(_) => (true, start0),
+        .Err(_) => (false, 0u64),
+    }
+}
+
+fn stream_fwd_window(op: Op) -> (bool, u64, u64, bool) {
+    // (ok, w0, w1, bounded): 0-based half-open line window, mirroring
+    // parse_lines_spec clamping without needing the total line count.
+    if op.has_head {
+        let h: u64 = if op.head <= 0i64 { 0u64 } else { op.head.to_u64() }
+        return (true, 0u64, h, true)
+    }
+    if op.has_lines {
+        let specb: [u8] = op.lines
+        let at: u64 = std.bytes.find_byte(specb, 0u64, specb.len(), 45u8)
+        let left: str = if at < specb.len() { op.lines[0..at].clone() } else { op.lines.clone() }
+        let right: str = if at < specb.len() { op.lines[at + 1u64..specb.len()].clone() } else { "".clone() }
+        let lt: str = trim_owned(left)
+        let rt: str = trim_owned(right)
+        let a1: u64 = if lt.len() == 0u64 {
+            1u64
+        } else {
+            match parse_i64_loose(lt) {
+                .Some(nv) => if nv < 1i64 { 1u64 } else { nv.to_u64() },
+                .None => return (false, 0u64, 0u64, false),
+            }
+        }
+        if rt.len() == 0u64 { return (true, a1 - 1u64, 0u64, false) }
+        let bv: i64 = match parse_i64_loose(rt) {
+            .Some(nv) => nv,
+            .None => return (false, 0u64, 0u64, false),
+        }
+        let b1: u64 = if bv < 0i64 { 0u64 } else { bv.to_u64() }
+        return (true, a1 - 1u64, b1, true)
+    }
+    (false, 0u64, 0u64, false)
+}
+
+fn stream_fwd_inner(fd: std.os.Fd, size: u64, start0: u64, w0: u64, w1: u64, bounded: bool, full: bool) -> Option<str> needs { std.sys.Fs } {
+    let acc: std.bytes.Bytes = std.bytes.Bytes.new()
+    let pos: u64 = start0
+    let base: u64 = 0u64
+    let idx: u64 = 0u64
+    let out: str = ""
+    let eof: bool = false
+    loop {
+        let progress: bool = true
+        while progress {
+            progress = false
+            let av: [u8] = acc.view_of()
+            let alen: u64 = av.len()
+            if base < alen {
+                let npos: u64 = std.bytes.find_byte(av, base, alen, 10u8)
+                let has_n: bool = npos < alen
+                let rlimit: u64 = if has_n { npos } else { alen }
+                let rpos: u64 = std.bytes.find_byte(av, base, rlimit, 13u8)
+                let has_r: bool = rpos < rlimit
+                if has_n || has_r {
+                    let brk: u64 = if has_n && has_r {
+                        if npos < rpos { npos } else { rpos }
+                    } else if has_n {
+                        npos
+                    } else {
+                        rpos
+                    }
+                    let is_cr: bool = av[brk] == 13u8
+                    if !(is_cr && brk + 1u64 == alen && !eof) {
+                        let blen: u64 = if is_cr && brk + 1u64 < alen && av[brk + 1u64] == 10u8 { 2u64 } else { 1u64 }
+                        if idx >= w0 && (!bounded || idx < w1) {
+                            let line: str = match (try std.text.from_utf8_slice(av[base..brk])) {
+                                .Ok(t) => t,
+                                .Err(_) => return .None,
+                            }
+                            if full { out.push(line) } else { out.push(elide_line(line)) }
+                            out.push("\n")
+                        }
+                        idx += 1u64
+                        base = brk + blen
+                        progress = true
+                        if bounded && idx >= w1 { return .Some(out) }
+                    }
+                }
+            }
+        }
+        if eof {
+            let av2: [u8] = acc.view_of()
+            if base < av2.len() {
+                if idx >= w0 && (!bounded || idx < w1) {
+                    let line2: str = match (try std.text.from_utf8_slice(av2[base..av2.len()])) {
+                        .Ok(t) => t,
+                        .Err(_) => return .None,
+                    }
+                    if full { out.push(line2) } else { out.push(elide_line(line2)) }
+                    out.push("\n")
+                }
+            }
+            return .Some(out)
+        } else if pos >= size {
+            eof = true
+        } else {
+            if base > 131072u64 {
+                acc.consume(base)
+                base = 0u64
+            }
+            let want: u64 = if size - pos < 65536u64 { size - pos } else { 65536u64 }
+            let got: u64 = match (try std.sys.Fs.read_at(fd, pos, want, mut acc)) {
+                .Ok(g) => g,
+                .Err(_) => return .None,
+            }
+            if got == 0u64 { eof = true } else { pos += got }
+        }
+    }
+}
+
+fn stream_tail_inner(fd: std.os.Fd, size: u64, start0: u64, want_lines: u64, full: bool) -> Option<str> needs { std.sys.Fs } {
+    if want_lines == 0u64 { return .Some("".clone()) }
+    let chunks: Vec<Vec<u8>> = Vec.new()
+    let total_breaks: u64 = 0u64
+    let later_first: Option<u8> = .None
+    let end: u64 = size
+    let first_start: u64 = 0u64
+    loop {
+        let seg: u64 = 65536u64
+        let start: u64 = if end > seg { end - seg } else { 0u64 }
+        let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+        let got: u64 = match (try std.sys.Fs.read_at(fd, start, end - start, mut buf)) {
+            .Ok(g) => g,
+            .Err(_) => return .None,
+        }
+        if got != end - start { return .None }
+        let segv: Vec<u8> = buf.into_vec()
+        let sv: [u8] = segv
+        let slen: u64 = sv.len()
+        let brk: u64 = 0u64
+        let i: u64 = 0u64
+        while i < slen {
+            let c: u8 = sv[i]
+            if c == 10u8 {
+                brk += 1u64
+            } else if c == 13u8 {
+                if i + 1u64 < slen {
+                    if sv[i + 1u64] != 10u8 { brk += 1u64 }
+                } else {
+                    match later_first {
+                        .Some(nf) => {
+                            if nf != 10u8 { brk += 1u64 }
+                        },
+                        .None => brk += 1u64,
+                    }
+                }
+            }
+            i += 1u64
+        }
+        total_breaks += brk
+        if slen > 0u64 { later_first = .Some(sv[0u64]) }
+        chunks.push(segv)
+        first_start = start
+        if start == 0u64 || total_breaks > want_lines { break }
+        end = start
+    }
+    let all: std.bytes.Bytes = std.bytes.Bytes.new()
+    let rev: u64 = 0u64
+    while rev < chunks.len() {
+        let seg3: Vec<u8> = chunks[chunks.len() - 1u64 - rev].clone()
+        let sv3: [u8] = seg3
+        all.push_bytes(sv3)
+        rev += 1u64
+    }
+    let av: [u8] = all.view_of()
+    let tstart: u64 = if first_start == 0u64 { start0 } else { 0u64 }
+    let text: str = match (try std.text.from_utf8_slice(av[tstart..av.len()])) {
+        .Ok(t) => t,
+        .Err(_) => return .None,
+    }
+    let ls: Vec<str> = split_lines(text)
+    let take: u64 = if want_lines < ls.len() { want_lines } else { ls.len() }
+    let from: u64 = ls.len() - take
+    let out: str = ""
+    let k: u64 = from
+    while k < ls.len() {
+        let line: str = ls[k].clone()
+        if full { out.push(line) } else { out.push(elide_line(line)) }
+        out.push("\n")
+        k += 1u64
+    }
+    .Some(out)
+}
+
+fn stream_read_fd(fd: std.os.Fd, op: Op) -> Option<str> needs { std.sys.Fs } {
+    let size: u64 = match (try std.sys.Fs.size(fd)) {
+        .Ok(s) => s,
+        .Err(_) => return .None,
+    }
+    let (gok, start0): (bool, u64) = stream_guard_ok(fd, size)
+    if !gok { return .None }
+    if op.has_head || op.has_lines {
+        let (okw, w0, w1, bounded): (bool, u64, u64, bool) = stream_fwd_window(op)
+        if !okw { return .None }
+        return stream_fwd_inner(fd, size, start0, w0, w1, bounded, op.full)
+    }
+    if op.has_tail {
+        let w: u64 = if op.tail <= 0i64 { 0u64 } else { op.tail.to_u64() }
+        return stream_tail_inner(fd, size, start0, w, op.full)
+    }
+    .None
+}
+
+fn stream_read_out(path: str, op: Op) -> Option<str> needs { std.sys.Fs } {
+    let fd: std.os.Fd = match (try std.sys.Fs.open(path, std.sys.OpenHow.Read)) {
+        .Ok(f) => f,
+        .Err(_) => return .None,
+    }
+    let r: Option<str> = stream_read_fd(fd, op)
+    std.sys.Fs.close_quiet(move fd)
+    r
+}
+
+fn core_read(path: str, op: Op) -> (str, str, u64, u64) needs { std.sys.Fs } fails { Oops } {
+    let raw: Vec<u8> = rd_bytes(path)?
+    let sha: str = sha_hex(raw)
+    let rawlen: u64 = raw.len()
+    let dec: Decoded = decode_clean(raw, path)?
+    let ls: Vec<str> = split_lines(dec.text)
+    let total: u64 = ls.len()
+    let (s0, e0): (u64, u64) = if op.has_lines {
+        parse_lines_spec(op.lines, total)?
+    } else if op.has_head {
+        let h: u64 = if op.head <= 0i64 { 0u64 } else { op.head.to_u64() }
+        (0u64, if h < total { h } else { total })
+    } else if op.has_tail {
+        let t: u64 = if op.tail <= 0i64 { 0u64 } else { op.tail.to_u64() }
+        let back: u64 = if t < total { t } else { total }
+        (total - back, total)
+    } else {
+        (0u64, total)
+    }
+    let out: str = ""
+    let first: bool = true
+    for i in s0..e0 {
+        if !first { out.push("\n") }
+        first = false
+        let line: str = ls[i].clone()
+        if op.full {
+            out.push(line)
+        } else {
+            out.push(elide_line(line))
+        }
+    }
+    if !first { out.push("\n") }
+    (out, sha, rawlen, total)
+}
+
+fn core_hash(files: Vec<str>) -> str needs { std.sys.Fs } fails { Oops } {
+    let out: str = ""
+    let first: bool = true
+    for p0 in files {
+        let p: str = p0.clone()
+        let raw: Vec<u8> = rd_bytes(p)?
+        let h: str = sha_hex(raw)
+        if !first { out.push("\n") }
+        first = false
+        out.push("${h}  ${p}")
+    }
+    out
+}
+
+fn core_check(files: Vec<str>) -> (str, u64) needs { std.sys.Fs } {
+    let out: str = ""
+    let bad: u64 = 0u64
+    let first: bool = true
+    for p0 in files {
+        let p: str = p0.clone()
+        let raw_opt: Option<Vec<u8>> = match (try std.sys.Fs.read(p)) {
+            .Ok(b) => .Some(b),
+            .Err(e) => {
+                if !first { out.push("\n") }
+                first = false
+                bad += 1u64
+                out.push("${p}: ERROR $e")
+                .None
+            },
+        }
+        match raw_opt {
+            .Some(raw) => {
+                let bom: bool = has_any_bom(raw)
+                let enc: EncKind = sniff_enc(raw)
+                let text_opt: Option<str> = .None
+                let binary: bool = false
+                match (try decode_raw(raw, p)) {
+                    .Ok(d) => {
+                        if (enc is EncKind.Utf16Le || enc is EncKind.Utf16Be) && contains_nul_byte(d.text) {
+                            binary = true
+                        }
+                        text_opt = .Some(d.text)
+                    },
+                    .Err(_) => (),
+                }
+                if (enc is EncKind.Utf8) && has_nul_first(raw, 8192u64) {
+                    binary = true
+                }
+                let nl_crlf: bool = if text_opt is .Some(t) {
+                    t.contains("\r\n")
+                } else {
+                    let rb: [u8] = raw
+                    find_sub(rb, b"\r\n", 0u64) < rb.len()
+                }
+                let nl: str = if nl_crlf { "CRLF" } else { "LF" }
+                let js: str = "-"
+                if !(enc is EncKind.Latin1) && !binary && (text_opt is .Some(t2)) && ascii_lower(p).ends_with(".json") {
+                    match (try std.json.Value.parse(t2)) {
+                        .Ok(_) => js = "ok",
+                        .Err(_) => {
+                            js = "INVALID"
+                            bad += 1u64
+                        },
+                    }
+                }
+                if bom { bad += 1u64 }
+                let sha12: str = sha12_of(raw)
+                if !first { out.push("\n") }
+                first = false
+                out.push("${p}: bytes=${raw.len()} bom=${bom} nl=${nl} json=${js} sha256=${sha12}")
+            },
+            .None => (),
+        }
+    }
+    (out, bad)
+}
+
+struct LitPat {
+    needle: Vec<u32>,
+    fold: bool,
+    bol: bool,
+    eol: bool,
+    ascii_only: bool,
+}
+
+// A compiled program that is exactly [Bol?] Ch* [Eol?] Match is a literal
+// substring search; everything else stays on the general VM below.
+fn literal_of(rx: Regex) -> Option<LitPat> {
+    let n: u64 = rx.prog.len()
+    if n == 0u64 { return .None }
+    let bol: bool = false
+    let eol: bool = false
+    let first: RInstr = rx.prog[0u64]
+    match first {
+        RInstr.Bol { multi: m0 } => {
+            if m0 { return .None }
+            bol = true
+        },
+        _ => (),
+    }
+    let i: u64 = if bol { 1u64 } else { 0u64 }
+    let needle: Vec<u32> = Vec.new()
+    let fold: bool = false
+    let have_fold: bool = false
+    let match_done: bool = false
+    while i < n {
+        let ins: RInstr = rx.prog[i]
+        match ins {
+            RInstr.Ch { cp: c0, fold: f0 } => {
+                if have_fold && f0 != fold { return .None }
+                if !have_fold {
+                    fold = f0
+                    have_fold = true
+                }
+                needle.push(c0)
+                i += 1u64
+            },
+            RInstr.Eol { multi: m1 } => {
+                if m1 || eol { return .None }
+                if i + 1u64 >= n { return .None }
+                let nx: RInstr = rx.prog[i + 1u64]
+                match nx {
+                    RInstr.Match => {
+                        eol = true
+                        i += 1u64
+                    },
+                    _ => return .None,
+                }
+            },
+            RInstr.Match => {
+                if i + 1u64 != n { return .None }
+                match_done = true
+                i += 1u64
+            },
+            _ => return .None,
+        }
+    }
+    if !match_done { return .None }
+    let ascii_only: bool = true
+    for k in 0..needle.len() {
+        if needle[k] >= 128u32 { ascii_only = false }
+    }
+    .Some(LitPat { needle: needle, fold: fold, bol: bol, eol: eol, ascii_only: ascii_only })
+}
+
+fn utf8_of_cps(cps: Vec<u32>) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for idx in 0..cps.len() {
+        let cp: u32 = cps[idx]
+        if cp < 128u32 {
+            out.push_byte(cp.to_u8())
+        } else if cp < 2048u32 {
+            out.push_byte(0xC0u8 | (cp >> 6u32).to_u8())
+            out.push_byte(0x80u8 | (cp & 63u32).to_u8())
+        } else if cp < 65536u32 {
+            out.push_byte(0xE0u8 | (cp >> 12u32).to_u8())
+            out.push_byte(0x80u8 | ((cp >> 6u32) & 63u32).to_u8())
+            out.push_byte(0x80u8 | (cp & 63u32).to_u8())
+        } else {
+            out.push_byte(0xF0u8 | (cp >> 18u32).to_u8())
+            out.push_byte(0x80u8 | ((cp >> 12u32) & 63u32).to_u8())
+            out.push_byte(0x80u8 | ((cp >> 6u32) & 63u32).to_u8())
+            out.push_byte(0x80u8 | (cp & 63u32).to_u8())
+        }
+    }
+    out.into_vec()
+}
+
+fn ascii_lower_b(x: u8) -> u8 {
+    if x >= 65u8 && x <= 90u8 { x + 32u8 } else { x }
+}
+
+fn slice_eq_lit(b: [u8], s: u64, e: u64, ned: [u8], fold: bool) -> bool {
+    if e - s != ned.len() { return false }
+    for k in 0..ned.len() {
+        let hb: u8 = b[s + k]
+        let nb: u8 = ned[k]
+        if fold {
+            hb = ascii_lower_b(hb)
+            nb = ascii_lower_b(nb)
+        }
+        if hb != nb { return false }
+    }
+    true
+}
+
+fn slice_has_lit(b: [u8], s: u64, e: u64, ned: [u8], fold: bool) -> bool {
+    if ned.len() == 0u64 { return true }
+    if !fold { return std.bytes.find(b, s, e, ned) < e }
+    let llen: u64 = e - s
+    if llen < ned.len() { return false }
+    let last: u64 = e - ned.len()
+    let pos: u64 = s
+    while pos <= last {
+        if slice_eq_lit(b, pos, pos + ned.len(), ned, true) { return true }
+        pos += 1u64
+    }
+    false
+}
+
+fn lit_line_match(b: [u8], s: u64, e: u64, ned: [u8], fold: bool, bol: bool, eol: bool) -> bool {
+    if ned.len() == 0u64 {
+        if bol && eol { return e == s }
+        return true
+    }
+    let llen: u64 = e - s
+    if bol && eol { return slice_eq_lit(b, s, e, ned, fold) }
+    if bol {
+        if llen < ned.len() { return false }
+        return slice_eq_lit(b, s, s + ned.len(), ned, fold)
+    }
+    if eol {
+        if llen < ned.len() { return false }
+        return slice_eq_lit(b, e - ned.len(), e, ned, fold)
+    }
+    slice_has_lit(b, s, e, ned, fold)
+}
+
+fn line_bytes_str(b: [u8], s: u64, e: u64) -> str {
+    match (try std.text.from_utf8_slice(b[s..e])) {
+        .Ok(t) => t,
+        .Err(_) => std.text.from_utf8_lossy(b[s..e]),
+    }
+}
+
+fn count_breaks_b(b: [u8], from: u64, to: u64) -> u64 {
+    if from >= to { return 0u64 }
+    if std.bytes.find_byte(b, from, to, 13u8) >= to {
+        return std.bytes.count_byte(b[from..to], 10u8)
+    }
+    let total: u64 = 0u64
+    let i: u64 = from
+    while i < to {
+        let c: u8 = b[i]
+        if c == 10u8 || c == 13u8 {
+            total += 1u64
+            if c == 13u8 && i + 1u64 < to && b[i + 1u64] == 10u8 {
+                i += 1u64
+            }
+        }
+        i += 1u64
+    }
+    total
+}
+
+fn next_line_after_b(b: [u8], je: u64, n: u64) -> u64 {
+    if je >= n { return n }
+    if b[je] == 13u8 && je + 1u64 < n && b[je + 1u64] == 10u8 { return je + 2u64 }
+    je + 1u64
+}
+
+// Byte-level literal-line scan mirroring split_lines segmentation; only hit
+// lines are materialized as strings.
+fn grep_lit_scan(raw: Vec<u8>, start0: u64, p: str, ned: Vec<u8>, fold: bool, bol: bool, eol: bool, has_cap: bool, cap: u64, count0: u64, full: bool) -> (str, u64, bool) {
+    let b: [u8] = raw
+    let n: u64 = b.len()
+    let frag: str = ""
+    let count: u64 = count0
+    let truncated: bool = false
+    if start0 >= n { return (frag, count, truncated) }
+    if !fold && !bol && !eol && ned.len() > 0u64 {
+        let pos: u64 = start0
+        let counted_to: u64 = start0
+        let breaks: u64 = 0u64
+        loop {
+            if pos >= n { break }
+            let at: u64 = std.bytes.find(b, pos, n, ned)
+            if at >= n { break }
+            let je: u64 = std.bytes.find_byte2(b, at, n, 10u8, 13u8)
+            if je < at + ned.len() {
+                let nx0: u64 = next_line_after_b(b, je, n)
+                if nx0 <= pos { break }
+                pos = nx0
+                continue
+            }
+            let ls: u64 = at
+            while ls > pos && b[ls - 1u64] != 10u8 && b[ls - 1u64] != 13u8 {
+                ls -= 1u64
+            }
+            breaks += count_breaks_b(b, counted_to, ls)
+            counted_to = ls
+            let lineno: u64 = breaks + 1u64
+            if has_cap && count >= cap {
+                truncated = true
+                return (frag, count, truncated)
+            }
+            if count > 0u64 { frag.push("\n") }
+            let line_str: str = line_bytes_str(b, ls, je)
+            let content: str = if full { line_str.clone() } else { elide_line(line_str) }
+            frag.push("${p}:${lineno}:")
+            frag.push(content)
+            count += 1u64
+            if je >= n { break }
+            let nx: u64 = next_line_after_b(b, je, n)
+            breaks += 1u64
+            counted_to = nx
+            pos = nx
+        }
+        return (frag, count, truncated)
+    }
+    let ls: u64 = start0
+    let lineno: u64 = 1u64
+    loop {
+        if ls >= n { break }
+        let jn: u64 = std.bytes.find_byte(b, ls, n, 10u8)
+        let jlim: u64 = if jn < n { jn } else { n }
+        let jr: u64 = std.bytes.find_byte(b, ls, jlim, 13u8)
+        let j: u64 = if jr < jlim { jr } else { jn }
+        if lit_line_match(b, ls, j, ned, fold, bol, eol) {
+            if has_cap && count >= cap {
+                truncated = true
+                return (frag, count, truncated)
+            } else {
+                if count > 0u64 { frag.push("\n") }
+                let line_str: str = line_bytes_str(b, ls, j)
+                let content: str = if full { line_str.clone() } else { elide_line(line_str) }
+                frag.push("${p}:${lineno}:")
+                frag.push(content)
+                count += 1u64
+            }
+        }
+        if j >= n { break }
+        if b[j] == 13u8 && j + 1u64 < n && b[j + 1u64] == 10u8 {
+            j += 1u64
+        }
+        j += 1u64
+        ls = j
+        lineno += 1u64
+    }
+    (frag, count, truncated)
+}
+
+fn grep_raw_valid_utf8(raw: Vec<u8>) -> bool {
+    let b: [u8] = raw
+    let s: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+    match (try std.text.from_utf8_slice(b[s..b.len()])) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+fn pre_has_break(pre: Vec<u8>) -> bool {
+    let b: [u8] = pre
+    std.bytes.find_byte(b, 0u64, b.len(), 10u8) < b.len() || std.bytes.find_byte(b, 0u64, b.len(), 13u8) < b.len()
+}
+
+// Whole-content literal-prefix scan for regex grep (Utf8 tier): find prefix
+// hits in raw bytes, materialize only candidate lines, verify with re_search.
+fn grep_pre_scan(raw: Vec<u8>, start0: u64, p: str, rx: Regex, pre: Vec<u8>, has_cap: bool, cap: u64, count0: u64, full: bool) -> (str, u64, bool) {
+    let b: [u8] = raw
+    let n: u64 = b.len()
+    let frag: str = ""
+    let count: u64 = count0
+    let truncated: bool = false
+    if start0 >= n || pre.len() == 0u64 { return (frag, count, truncated) }
+    let pos: u64 = start0
+    let counted_to: u64 = start0
+    let breaks: u64 = 0u64
+    loop {
+        if pos >= n { break }
+        let hit: u64 = std.bytes.find(b, pos, n, pre)
+        if hit >= n { break }
+        let je: u64 = std.bytes.find_byte2(b, hit, n, 10u8, 13u8)
+        if je < hit + pre.len() {
+            let nx0: u64 = next_line_after_b(b, je, n)
+            if nx0 <= pos { break }
+            pos = nx0
+            continue
+        }
+        let ls: u64 = hit
+        while ls > pos && b[ls - 1u64] != 10u8 && b[ls - 1u64] != 13u8 {
+            ls -= 1u64
+        }
+        breaks += count_breaks_b(b, counted_to, ls)
+        counted_to = ls
+        let lineno: u64 = breaks + 1u64
+        let line_str: str = line_bytes_str(b, ls, je)
+        if re_search(rx, line_str, Vec.new(), false) {
+            if has_cap && count >= cap {
+                truncated = true
+                return (frag, count, truncated)
+            }
+            if count > 0u64 { frag.push("\n") }
+            let content: str = if full { line_str.clone() } else { elide_line(line_str) }
+            frag.push("${p}:${lineno}:")
+            frag.push(content)
+            count += 1u64
+        }
+        if je >= n { break }
+        let nx: u64 = next_line_after_b(b, je, n)
+        breaks += 1u64
+        counted_to = nx
+        pos = nx
+    }
+    (frag, count, truncated)
+}
+
+
+// ---- serve ----
+
+struct ReadEntry {
+    key: str,
+    sha: str,
+    out: str,
+    lines: u64,
+    path: str = "",
+    mtime_ns: i64 = 0,
+    size: u64 = 0,
+    stat_ok: bool = false,
+}
+
+fn cache_find(entries: Vec<ReadEntry>, key: str) -> Option<ReadEntry> {
+    for e in entries {
+        if e.key == key {
+            return .Some(e.clone())
+        }
+    }
+    .None
+}
+
+fn cache_retain_not_path(mut es: Vec<ReadEntry>, path: str) {
+    let present: bool = false
+    for i in 0..es.len() {
+        if es[i].path == path { present = true }
+    }
+    if !present { return }
+    let kept: Vec<ReadEntry> = Vec.new()
+    for e in es {
+        if e.path != path {
+            kept.push(e.clone())
+        }
+    }
+    es = kept
+}
+
+fn cache_drop_path(cache: std.sync.Mutex<Vec<ReadEntry>>, path: str) {
+    if path.len() == 0u64 { return }
+    cache.with { mut es => cache_retain_not_path(mut es, path.clone()) }
+}
+
+fn cache_put(mut es: Vec<ReadEntry>, move entry: ReadEntry) {
+    let i: u64 = 0u64
+    while i < es.len() {
+        if es[i].key == entry.key {
+            es[i] = entry
+            return
+        }
+        i += 1u64
+    }
+    es.push(entry)
+    while es.len() > 64u64 {
+        let trimmed: Vec<ReadEntry> = Vec.new()
+        for j in 1..es.len() {
+            trimmed.push(es[j].clone())
+        }
+        es = trimmed
+    }
+}
+
+fn count_lines_b(b: [u8], start0: u64) -> u64 {
+    let len: u64 = b.len()
+    if start0 >= len { return 0u64 }
+    if std.bytes.find_byte(b, start0, len, 13u8) >= len {
+        let nl: u64 = std.bytes.count_byte(b[start0..len], 10u8)
+        if b[len - 1u64] == 10u8 { return nl }
+        return nl + 1u64
+    }
+    let total: u64 = 0u64
+    let last_end: u64 = start0
+    let np: u64 = std.bytes.find_byte(b, start0, len, 10u8)
+    let rp: u64 = std.bytes.find_byte(b, start0, len, 13u8)
+    while np < len || rp < len {
+        if rp < np {
+            if rp + 1u64 < len && b[rp + 1u64] == 10u8 {
+                total += 1u64
+                last_end = rp + 2u64
+                np = std.bytes.find_byte(b, last_end, len, 10u8)
+            } else {
+                total += 1u64
+                last_end = rp + 1u64
+            }
+            rp = std.bytes.find_byte(b, last_end, len, 13u8)
+        } else {
+            total += 1u64
+            last_end = np + 1u64
+            np = std.bytes.find_byte(b, last_end, len, 10u8)
+        }
+    }
+    if last_end < len { total += 1u64 }
+    total
+}
+
+// Serve-read miss fast path on already-read raw bytes (UTF-8 tier, windowed
+// reads only): whole-file sha plus a byte-scan line count, with only the
+// requested window decoded. Any other tier or doubt returns .None and the
+// caller falls back to core_read, which reproduces the exact old behavior.
+fn serve_read_fast(raw: Vec<u8>, op: Op) -> Option<(str, str, u64, u64)> {
+    let enc: EncKind = sniff_enc(raw)
+    if !(enc is EncKind.Utf8) { return .None }
+    if has_nul_first(raw, 8192u64) { return .None }
+    if !(op.has_head || op.has_tail || op.has_lines) { return .None }
+    let b: [u8] = raw
+    let start0: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+    let total: u64 = count_lines_b(b, start0)
+    let (s0, e0): (u64, u64) = if op.has_lines {
+        match (try parse_lines_spec(op.lines, total)) {
+            .Ok(p) => p,
+            .Err(_) => return .None,
+        }
+    } else if op.has_head {
+        let h: u64 = if op.head <= 0i64 { 0u64 } else { op.head.to_u64() }
+        (0u64, if h < total { h } else { total })
+    } else {
+        let t: u64 = if op.tail <= 0i64 { 0u64 } else { op.tail.to_u64() }
+        let back: u64 = if t < total { t } else { total }
+        (total - back, total)
+    }
+    let out: str = ""
+    let first: bool = true
+    let idx: u64 = 0u64
+    let pos: u64 = start0
+    let np2: u64 = std.bytes.find_byte(b, start0, b.len(), 10u8)
+    let rp2: u64 = std.bytes.find_byte(b, start0, b.len(), 13u8)
+    let stop: bool = false
+    while !stop {
+        if idx >= e0 {
+            stop = true
+        } else if np2 >= b.len() && rp2 >= b.len() {
+            if idx >= s0 && pos < b.len() {
+                let line2: str = match (try std.text.from_utf8_slice(b[pos..b.len()])) {
+                    .Ok(t2) => t2,
+                    .Err(_) => return .None,
+                }
+                if !first { out.push("\n") }
+                first = false
+                if op.full { out.push(line2) } else { out.push(elide_line(line2)) }
+            }
+            stop = true
+        } else {
+            let brk2: u64 = if rp2 < np2 { rp2 } else { np2 }
+            let crlf2: bool = b[brk2] == 13u8 && brk2 + 1u64 < b.len() && b[brk2 + 1u64] == 10u8
+            let next2: u64 = if crlf2 { brk2 + 2u64 } else { brk2 + 1u64 }
+            if idx >= s0 {
+                let line3: str = match (try std.text.from_utf8_slice(b[pos..brk2])) {
+                    .Ok(t3) => t3,
+                    .Err(_) => return .None,
+                }
+                if !first { out.push("\n") }
+                first = false
+                if op.full { out.push(line3) } else { out.push(elide_line(line3)) }
+            }
+            if brk2 == rp2 {
+                rp2 = std.bytes.find_byte(b, next2, b.len(), 13u8)
+                if crlf2 {
+                    np2 = std.bytes.find_byte(b, next2, b.len(), 10u8)
+                }
+            } else {
+                np2 = std.bytes.find_byte(b, next2, b.len(), 10u8)
+            }
+            idx += 1u64
+            pos = next2
+        }
+    }
+    if !first { out.push("\n") }
+    let sha: str = sha_hex(raw)
+    .Some((out, sha, raw.len(), total))
+}
+
+fn serve_read(op: Op, cache: std.sync.Mutex<Vec<ReadEntry>>) -> str needs { std.sys.Fs } fails { Oops } {
+    if op.path.len() == 0u64 {
+        fail Oops { msg: "read: missing file/path" }
+    }
+    let head_s: str = if op.has_head { "${op.head}" } else { "" }
+    let tail_s: str = if op.has_tail { "${op.tail}" } else { "" }
+    let lines_s: str = if op.has_lines { op.lines.clone() } else { "<none>" }
+    let full_s: str = if op.full { "1" } else { "0" }
+    let key: str = "${op.path}|${head_s}|${tail_s}|${lines_s}|${full_s}"
+    let st_mtime: i64 = 0
+    let st_size: u64 = 0
+    let st_ok: bool = false
+    if !op.full {
+        match (try std.sys.Fs.stat(op.path)) {
+            .Ok(st) => {
+                if !(st.kind is std.sys.FileKind.Symlink) {
+                    st_mtime = st.modified.ns
+                    st_size = st.len
+                    st_ok = true
+                }
+            },
+            .Err(_) => (),
+        }
+        let hit: Option<ReadEntry> = cache.with { mut es => cache_find(es, key.clone()) }
+        match hit {
+            .Some(hp) => {
+                if hp.stat_ok && st_ok && hp.mtime_ns == st_mtime && hp.size == st_size {
+                    let p12: str = hp.sha[0..12].clone()
+                    return "UNCHANGED sha256:${p12} bytes:${hp.size} lines:${hp.lines}"
+                }
+            },
+            .None => (),
+        }
+    }
+    let raw0: Vec<u8> = rd_bytes(op.path)?
+    let (out, sha, rawlen, lines): (str, str, u64, u64) = match serve_read_fast(raw0, op.clone()) {
+        .Some(t) => t,
+        .None => core_read(op.path, op)?,
+    }
+    let entry: ReadEntry = ReadEntry { key: key.clone(), sha: sha.clone(), out: out.clone(), lines: lines, path: op.path.clone(), mtime_ns: st_mtime, size: rawlen, stat_ok: st_ok }
+    cache.with { mut es => cache_put(mut es, move entry) }
+    out
+}
+
+
+fn h_read(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+    let (pos, opts, bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, ["--head", "--tail", "--lines"], ["--full"], 1u64, 1u64)?
+    if pos.len() != 1u64 {
+        fail Oops { msg: "read needs FILE" }
+    }
+    let op: Op = Op {}
+    op.kind = "read"
+    op.path = pos[0u64].clone()
+    op.full = map_has_bool(bools, "--full")
+    match map_get_str(opts, "--head") {
+        .Some(s) => match parse_i64_loose(s) {
+            .Some(n) => {
+                op.head = n
+                op.has_head = true
+            },
+            .None => fail Oops { msg: "invalid --head '${s}'" },
+        },
+        .None => (),
+    }
+    match map_get_str(opts, "--tail") {
+        .Some(s) => match parse_i64_loose(s) {
+            .Some(n) => {
+                op.tail = n
+                op.has_tail = true
+            },
+            .None => fail Oops { msg: "invalid --tail '${s}'" },
+        },
+        .None => (),
+    }
+    match map_get_str(opts, "--lines") {
+        .Some(s) => {
+            op.lines = s
+            op.has_lines = true
+        },
+        .None => (),
+    }
+    match stream_read_out(op.path.clone(), op) {
+        .Some(s) => out_str(s),
+        .None => {
+            let (out, _sha, _rawlen, _lines): (str, str, u64, u64) = core_read(op.path.clone(), op)?
+            out_str(out)
+        },
+    }
+    0u8
+}
+
+
+fn h_grep(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+    let nargs: u64 = args.len()
+    let (pos, opts, bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, ["--max", "--max-matches", "--glob"], ["-i", "--ignore-case", "--case-insensitive", "--full"], 1u64, nargs)?
+    if pos.len() < 2u64 {
+        fail Oops { msg: "grep needs PATTERN FILE..." }
+    }
+    let ignore: bool = map_has_bool(bools, "-i") || map_has_bool(bools, "--ignore-case") || map_has_bool(bools, "--case-insensitive")
+    let full: bool = map_has_bool(bools, "--full")
+    let maxv: i64 = match map_get_str(opts, "--max") {
+        .Some(s) => match parse_i64_loose(s) {
+            .Some(n) => n,
+            .None => fail Oops { msg: "invalid --max '${s}'" },
+        },
+        .None => match map_get_str(opts, "--max-matches") {
+            .Some(s) => match parse_i64_loose(s) {
+                .Some(n) => n,
+                .None => fail Oops { msg: "invalid --max '${s}'" },
+            },
+            .None => 200i64,
+        },
+    }
+    let files: Vec<str> = Vec.new()
+    for i in 1..pos.len() {
+        files.push(pos[i].clone())
+    }
+    let (out, count, truncated, skipped): (str, u64, bool, Vec<str>) = core_grep(pos[0u64].clone(), files, ignore, maxv, full, og(opts, "--glob", ""))?
+    if out.len() > 0u64 {
+        out_str("${out}\n")
+    }
+    for s0 in skipped {
+        let s: str = s0.clone()
+        err_line("editblood: skipped binary ${s}")
+    }
+    if truncated {
+        err_line("# grep capped at ${maxv} matches (use --max=0 for all matches)")
+    }
+    if count > 0u64 { 0u8 } else { 1u8 }
+}
+
+fn h_hash(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+    let nargs: u64 = args.len()
+    let (pos, _opts, _bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, [], [], 0u64, nargs)?
+    if pos.len() == 0u64 {
+        fail Oops { msg: "hash needs FILE..." }
+    }
+    let out: str = core_hash(pos)?
+    out_str("${out}\n")
+    0u8
+}
+
+fn h_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+    let nargs: u64 = args.len()
+    let (pos, _opts, _bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, [], [], 0u64, nargs)?
+    if pos.len() == 0u64 {
+        fail Oops { msg: "check needs FILE..." }
+    }
+    let (text, bad): (str, u64) = core_check(pos)
+    if text.len() > 0u64 {
+        out_str("${text}\n")
+    }
+    if bad > 0u64 { 1u8 } else { 0u8 }
+}
+

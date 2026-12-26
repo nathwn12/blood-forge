@@ -1,0 +1,11 @@
+namespace editblood.write
+
+// editblood-write: strip-bom, write, append, replace, json-set/set, batch, toml-set, env-set, delete, rename (per-tool entry; gate in main.blood).
+// PoolTasks is provided at this entry (Blood allows layers only at main);
+// it is only exercised by the write tool's batch op.
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { std.tasks.PoolTasks } {
+        editblood.run_tool("write", editblood.all_args())
+    }
+}
