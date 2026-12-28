@@ -41,6 +41,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-blood.ps1
 python python\edit-read.py read hello.txt
 ```
 
+Optional Whizzler build (Rust, from `rust/`): `whizzler build --release --target x86_64-pc-windows-msvc`
+Whizzler is a drop-in cargo replacement (same `Cargo.toml`/`Cargo.lock`); revert per-build with `--codegen llvm` or plain `cargo`.
+
 ```powershell
 editrs-write replace hello.txt hello HELLO --count 1
 # hello.txt: 1 replacement(s) applied
