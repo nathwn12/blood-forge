@@ -9,8 +9,8 @@ bench never parallelises.
 
 Usage:
   python bench_python.py                      # all 4 tools, 7 rounds
-  python bench_rust.py --tool read,glob     # subset (also --rounds, --quick)
-  python bench_rust.py --json out.json      # write JSON report
+  python bench_python.py --tool read,glob   # subset (also --rounds, --quick)
+  python bench_python.py --json out.json    # write JSON report
 """
 import argparse
 import json

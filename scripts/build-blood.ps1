@@ -81,6 +81,22 @@ function Assert-NotMonolith($path) {
     return $full
 }
 
+function Get-Sha256Hex($path) {
+    if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
+        return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($path)
+        $bytes = $sha.ComputeHash($stream)
+        return ([System.BitConverter]::ToString($bytes) -replace '-', '')
+    } finally {
+        if ($stream) { $stream.Dispose() }
+        $sha.Dispose()
+    }
+}
+
 function Invoke-BloodBuild($entry, $out) {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     Push-Location -LiteralPath $script:SrcDir
@@ -94,7 +110,7 @@ function Invoke-BloodBuild($entry, $out) {
     if ($rc -ne 0) { throw "blood build $entry failed with exit code $rc" }
     if (-not (Test-Path -LiteralPath $out)) { throw "blood build $entry exited 0 but '$out' was not created." }
     $exe = Get-Item -LiteralPath $out
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash
+    $hash = Get-Sha256Hex $out
     Write-Output ("build: ok in " + $sw.ElapsedMilliseconds + " ms -> " + $entry + " -> " + $out + " (" + $exe.Length + " bytes, sha256 " + $hash + ")")
 }
 
@@ -110,7 +126,7 @@ if (-not $SmokeOnly) {
         if (-not (Test-Path -LiteralPath $src)) { throw "Missing source file '$src'." }
         Copy-Item -LiteralPath $src -Destination (Join-Path $SrcDir $f) -Force
     }
-    $srcHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $SrcDir "main.blood")).Hash
+    $srcHash = Get-Sha256Hex (Join-Path $SrcDir "main.blood")
     Write-Output ("build: staging blood\*.blood -> " + $SrcDir + " (main.blood sha256 " + $srcHash + ")")
     foreach ($t in $ToolList) {
         $out = Assert-NotMonolith (Join-Path $OutFull ("editblood-" + $t + ".exe"))
