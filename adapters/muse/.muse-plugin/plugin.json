@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "forgers",
+  "version": "0.1.0",
+  "description": "Forgers bundled-file tools adapter: fail-open UserPromptSubmit probe plus stdio MCP server (forgers_read/write/replace/grep/glob/hash/check). Python 3.10+ stdlib only.",
+  "compat": {
+    "manifestDir": ".muse-plugin"
+  },
+  "capabilities": {
+    "hooks": [
+      {
+        "id": "forgers-user-prompt-submit",
+        "event": "UserPromptSubmit",
+        "command": ["python", "<ADAPTER_DIR>/hook_userprompt.py"]
+      }
+    ]
+  }
+}

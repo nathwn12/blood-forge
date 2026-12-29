@@ -1,0 +1,6 @@
+# Forgers adapter registration for Codex (alternative to the plugin path).
+# Merge into ~/.codex/config.toml, replacing <ADAPTER_DIR> with the absolute
+# path of your copied adapter dir. [mcp_servers.*] is the live config shape.
+[mcp_servers.forgers]
+command = "python"
+args = ["<ADAPTER_DIR>/mcp_server.py"]

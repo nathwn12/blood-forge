@@ -1,0 +1,17 @@
+{
+  // Forgers adapter registration for OpenCode v2 (merge into opencode.jsonc).
+  // Replace <ADAPTER_DIR> with the absolute path of your copied adapter dir.
+  // "plugins" array and nested "mcp.servers" are the live v2.7.0 config shape.
+  "plugins": [
+    "<ADAPTER_DIR>/opencode-plugin.js"
+  ],
+  "mcp": {
+    "servers": {
+      "forgers": {
+        "type": "local",
+        "command": ["python", "<ADAPTER_DIR>/mcp_server.py"],
+        "enabled": true
+      }
+    }
+  }
+}
