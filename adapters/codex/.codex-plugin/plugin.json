@@ -1,0 +1,7 @@
+{
+  "name": "forgers",
+  "version": "0.1.0",
+  "description": "Forgers bundled-file tools adapter: stdio MCP server (forgers_read/write/replace/grep/glob/hash/check). Python 3.10+ stdlib only. Fail-open: server errors return tool errors, never crash or block the host.",
+  "author": { "name": "forgers" },
+  "mcpServers": "./.mcp.json"
+}

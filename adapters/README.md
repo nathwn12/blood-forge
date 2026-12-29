@@ -1,0 +1,3 @@
+# forgers adapters (drop-in per harness)
+
+Three standalone adapter dirs — `opencode/`, `muse/`, `codex/` — each copyable anywhere as-is: per-harness manifest/glue, a bundled byte-identical copy of the Python stdlib core (`forgers_pkg/` + `edit-*.py`, Python 3.10+, no build, no Rust/Go/Blood dependency), a stdio MCP server (`mcp_server.py`), a fail-open guard (`failopen.py`), and a `smoke_test.py`. Hard rule in all three: adapters never block a prompt — every hook is try/except-wrapped with a short timeout and any error, throw, or timeout allows the prompt to proceed unchanged (proven by each smoke test's forced-throw and forced-timeout cases). Per-harness verified vs unverified contract evidence is in each dir's `README.md`; nothing unverified is claimed as verified.
