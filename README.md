@@ -1,177 +1,166 @@
 # forgers
 
-Guarded file editing as **individual per-ability tools** — `read`, `write`, `regex`, `glob` — implemented four times (Rust, Go, Blood, Python) against one frozen contract ([SPEC.md](SPEC.md)). Same commands, flags, guards, batch payloads, and diffs in every engine; engines differ only in speed, and each ability ships as its own binary/script.
+Guarded file editing as **individual per-ability tools** — `read`, `write`, `regex`, `glob` — implemented four times (Rust, Go, Blood, Python) against one frozen contract ([SPEC.md](SPEC.md)). Same commands, flags, guards, batch payloads, and diffs in every engine; engines differ only in speed, and each ability ships as its own binary or script.
 
 > **Soft-reset (2026-12-27).** Forgers used to be one binary per language exposing every command. That shape is retired: each ability is now a separate tool with its own CLI surface, its own eval suite, and its own bench. The daemon (`serve`) surface went with the monolith — see [What's retired](#whats-retired).
 
-## The four tools
+## Quickstart
 
-| Tool | Rust | Go | Blood | Python | Commands |
-| --- | --- | --- | --- | --- | --- |
-| read | `editrs-read` | `edit-read` | `editblood-read` | `editpy-read` | `read` (head/tail/lines, elision/`--full`), `check`, `hash` |
-| write | `editrs-write` | `edit-write` | `editblood-write` | `editpy-write` | `replace`, `set`/`json-set`, `toml-set`, `env-set`, `write`, `append`, `delete`, `rename`, `strip-bom`, `batch` |
-| regex | `editrs-regex` | `edit-regex` | `editblood-regex` | `editpy-regex` | `grep` (literal/regex, `-i`, `--max`, dir recurse), `regex` replace |
-| glob | `editrs-glob` | `edit-glob` | `editblood-glob` | `editpy-glob` | `glob` |
+From the repo root (Windows, PowerShell 7). Three commands to built tools, an install, and a first guarded edit round-trip:
 
-Each tool exposes **only its own ability**. A foreign command is refused rc2 naming the tool's own commands:
+```powershell
+cargo build --release --target x86_64-pc-windows-gnu --manifest-path rust/Cargo.toml; New-Item -ItemType Directory -Force rust/dist | Out-Null; Copy-Item rust/target/x86_64-pc-windows-gnu/release/editrs-*.exe rust/dist/ -Force
+pwsh -NoProfile -File scripts/install-to-tools.ps1
+& "$env:USERPROFILE\.config\muse\_tools\editrs-write.exe" write hello.txt --text "hello forgers"; & "$env:USERPROFILE\.config\muse\_tools\editrs-write.exe" replace hello.txt forgers tools --count 1; & "$env:USERPROFILE\.config\muse\_tools\editrs-read.exe" check hello.txt; & "$env:USERPROFILE\.config\muse\_tools\editrs-read.exe" read hello.txt
+```
+
+Expected output of the third command (verified with the built tools this run; `sha256=1447d10fb927` is the SHA-256 prefix of `hello tools` — note the live `~/.config/muse/_tools` copies are only byte-identical after `scripts/install-to-tools.ps1` is re-run against the current builds):
+
+```
+hello.txt: written (13 bytes, no BOM)
+hello.txt: 1 replacement(s) applied
+hello.txt: bytes=11 bom=false nl=LF json=- sha256=1447d10fb927
+hello tools
+```
+
+Notes: `scripts/install-to-tools.ps1` defaults to `~/.config/muse/_tools` (override with `-TargetDir`). The `write` op takes its payload via `--text`; a positional payload refuses rc2 on the Rust/Go tools. A cold build (fresh target directory, no incremental cache) was also recorded in 35.04s, installed files to a scratch target, and passed the same smoke round-trip (`sha256=1447d10fb927`); see `factory/proof/wave2/probe-t6.md` (that record predates the install script's current 23-file manifest). Go, Blood, and Python need no quickstart build step — see [Engines](#engines) for their entry points.
+## Engines
+
+One ability, four engines. Pick the tool by ability first (a tool refuses foreign commands rc2, naming only its own), then the engine by what is built on the host: Rust binaries are the default, the Python shims are the no-build fallback, and Go/Blood are full parity alternatives with the same CLI, guards, and batch payloads.
+
+| Ability | Rust (default) | Go | Blood | Python (fallback) |
+| --- | --- | --- | --- | --- |
+| read | `editrs-read.exe` | `edit-read.exe` | `editblood-read.exe` | `edit-read.py` |
+| write | `editrs-write.exe` | `edit-write.exe` | `editblood-write.exe` | `edit-write.py` |
+| regex | `editrs-regex.exe` | `edit-regex.exe` | `editblood-regex.exe` | `edit-regex.py` |
+| glob | `editrs-glob.exe` | `edit-glob.exe` | `editblood-glob.exe` | `edit-glob.py` |
+
+Built locations: Rust `rust/dist/editrs-*.exe` (staged from the cargo target dir, see Quickstart), Go `go/dist/edit-*.exe`, Blood `blood/dist/editblood-*.exe`, Python `python/edit-*.py` over `python/forgers_pkg/`. The install script (below) syncs all 16 tools (the Rust, Go, and Blood executables and the Python shims/package) into one tools directory.
+
+### Commands (minimal reference — SPEC.md is the contract)
+
+- `read` tool: `read` (head/tail/line windows, lines over 200 chars elide to the first 200 plus a `...[+N chars]` marker, `--full` opts out), `check`, `hash`.
+- `write` tool: `write` (`--text`), `append`, `replace`, `json-set`, `toml-set`, `env-set`, `delete`, `rename`, `strip-bom`, `batch` (JSON ops on stdin; one internal op is `regex`).
+- `regex` tool: `grep` (literal or regex, `-i`, `--max`, directory recursion), `regex` (regex replace).
+- `glob` tool: `glob`.
+
+Example of the ability gate:
 
 ```
 $ editrs-read replace a.txt a b
 editrs-read: error: argument op: invalid choice: 'replace' (choose from 'read', 'check', 'hash')
 ```
 
-Errors carry the per-tool prefix (`editpy-write: error: …`). `--help` prints per-tool usage, rc0. `batch` (write tool) still accepts an internal `regex` op, and `grep` (regex tool) still recurses directories — SPEC completeness is per-ability, not per-subcommand.
+Errors carry the per-tool prefix (`editpy-write: error: …` style), with one observed exception: Blood `regex`-op errors carry the generic `editblood:` prefix (its `--help` and foreign-command errors do carry the per-tool name). Per-tool `--help` prints usage and exits rc0 on all 16 tools (verified live); no-args exits rc2. Flag, guard, payload, and diff details are frozen in [SPEC.md](SPEC.md); this README is a map, not the contract.
+## Guarantees (SPEC, all tools)
 
-## Quickstart
+- UTF-8 output without BOM; BOM stripped on read. Encoding tiers round-trip per SPEC: UTF-16LE/BE with BOM preserved, Latin-1 byte-preserving, binary (NUL in the first 8 KB) refused by read/write and skipped by grep.
+- Per-file newline style preserved (CRLF stays CRLF); writes atomic (temp file in the same directory + rename, no leftovers); backup to `<file>.pre-edit.bak` unless the op sets `backup:false` / `--no-backup`.
+- Count guard `--count=N|>=N|any` (default exact 1) and `--hash=<prefix>` guard: any guard failure exits nonzero (rc2), leaves the target byte-identical, and names the op/index.
+- Mutations serialize per target file across processes (OS-released lock keyed by path hash): disjoint edits both land; a stale hash guard after a landed edit fails rc2 instead of clobbering.
+- `batch` is all-or-nothing: every op validates in memory first (including regex compile), and any failure writes nothing. Batch diffs are `git apply`-clean for LF, CRLF, and no-trailing-newline shapes.
 
-Build all four homes (pick any; all implement the same SPEC):
+### Batch paths: no confinement, by design (and by SPEC)
+
+SPEC defines **no batch path confinement** (verified: no confinement/sandbox/traversal rule in SPEC.md). Batch op paths resolve **verbatim** — relative `../` escapes and absolute paths outside the working tree are accepted exactly as written. The guarantee batch does make is atomicity: a mixed batch (one valid op + one failing op, on either side of any directory boundary) writes nothing at all. Sandbox confinement of batch paths is **not implemented** and would be a SPEC change, not an engine fix.
+
+### Regex capability per engine (from SPEC)
+
+| Construct | Python | Go (RE2) | Rust (hand engine) | Blood (RE2 subset) |
+| --- | --- | --- | --- | --- |
+| Pattern backreferences (`\1`, `\k<name>`) | supported | refuse rc2 | refuse rc2 | refuse rc2 |
+| Lookahead / lookbehind | supported | refuse rc2 | supported (true semantics) | refuse rc2 |
+| Atomic groups / possessive quantifiers | supported | refuse rc2 | refuse rc2 | refuse rc2 |
+| REPL group refs (`\1`..`\9`, `\g<name>`) | supported | supported (manual expansion) | supported (capture-tracking) | supported (capture-tracking) |
+
+Refusals exit rc2 naming the construct (`unsupported regex construct: NAME`) with the file untouched — never a silent literal fallback.
+## Proof (2026-12-29 run — every number traces to an artifact below)
+
+| Suite | Result | Source |
+| --- | --- | --- |
+| Per-home shared suite, each engine (rust / go / blood / python) | 197 pass / 0 fail / 0 xfail / 6 skip, per engine | [evals/parity-matrix.md](evals/parity-matrix.md) |
+| Differential, seed 20261229, full (240 ops/engine) | TOTAL ops=960, divergences=0 | [factory/proof/wave2/probe-t4.md](factory/proof/wave2/probe-t4.md) |
+| Differential, `--quick` (60 ops/engine) | TOTAL ops=240, divergences=0 | probe-t4 rerun addendum |
+| Adversarial, full (38 cases × 4 engines) | TOTAL pass=152, fail=0 | probe-t4 |
+| Adversarial, `--quick` (rust+python) | TOTAL pass=76, fail=0 | probe-t4 rerun addendum |
+
+The 6 skips per engine are the retired `serve_*` cases (SPEC §8). The differential runner replays one seeded op sequence against an independent in-Python SPEC oracle (`evals/oracle.py` never calls an engine) and compares full tree digests, exit codes, and read-only stdout after every op. The adversarial suite covers a damaged-files corpus (truncated UTF-16, BOM-only, NUL at the 8192 boundary ±1, Latin-1/invalid mixes, malformed JSON/TOML/env), guard refusals with byte-identical targets, symlink/hardlink semantics, and concurrency stress. Runner commands and flags: [evals/README.md](evals/README.md).
+## Benchmarks
+
+One reproduce command from the repo root:
 
 ```powershell
-# Rust (default engine)
-cd rust; cargo build --release --target x86_64-pc-windows-gnu
-# -> target\x86_64-pc-windows-gnu\release\editrs-{read,write,regex,glob}.exe
-
-# Go
-cd go; go build -o dist/edit-read.exe ./cmd/edit-read   # repeat per tool, or: go build ./cmd/...
-
-# Blood (builds all 4 to blood\dist\, refuses to touch tracked paths)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-blood.ps1
-
-# Python (no build step)
-python python\edit-read.py read hello.txt
+python evals/bench/run_honest_bench.py
 ```
 
-Optional Whizzler build (Rust, from `rust/`): `whizzler build --release --target x86_64-pc-windows-msvc`
-Whizzler is a drop-in cargo replacement (same `Cargo.toml`/`Cargo.lock`); revert per-build with `--codegen llvm` or plain `cargo`.
+Run provenance (from [BENCHMARKS.md](BENCHMARKS.md), generated from `benchmarks.json`, sha256 `eaa3cb3ffbbb86ea46dd455da02adfedb0dcf16c11033d924c442140e64b69a9`): host NECESSE, Windows-11-10.0.26300-SP0, AMD Ryzen 7 5800X, 2026-12-30T05:50:36+00:00, 9 timed reps + 2 warmups per op per engine, real CLI process spawn per timed run, engines interleaved rep-by-rep, errors zero, output parity identical across engines. Fixtures (seed 20261227, under `$env:TEMP` scratch, warm-read before timing): small.txt 71B; large.txt 12066761B / 200001 lines; corpus 650 files / 15112847B. BENCHMARKS.md pins every binary by SHA-256 (its Git HEAD alone does not pin the timed code; the working tree was dirty at build time). Regenerate with the command above — never hand-edit the generated numbers. The older 2026-12-29 `evals/bench/` run is superseded by this one (see [Evidence index](#evidence-index)).
+
+Headline medians (ms, from BENCHMARKS.md):
+
+| Operation | Rust | Go | Blood | Python | Winner |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `startup_help` (spawn floor, `--help` rc0) | 5.921 | 7.998 | 6.611 | 28.518 | Rust |
+| `read_small` | 6.02 | 8.32 | 7.173 | 29.123 | Rust |
+| `read_large` | 6.328 | 9.247 | 7.691 | 28.992 | Rust |
+| `write_small` | 9.821 | 12.23 | 11.667 | 34.143 | Rust |
+| `write_large` | 22.349 | 26.327 | 45.588 | 53.144 | Rust |
+| `regex_search` (650-file corpus) | 101.365 | 117.077 | 112.442 | 125.598 | Rust |
+| `regex_replace` (count=1, large.txt copy) | 147.203 | 75.702 | 157.9 | 143.134 | Go |
+| `glob_tree` (650-file corpus) | 7.573 | 12.741 | 9.317 | 48.358 | Rust |
+
+Rust wins 7 of the 8 operations. Go wins only `regex_replace`. Blood wins none, and Python wins none.
+
+### Honest losses (24 rows in the generated table — the pattern, not a highlight reel)
+
+Full generated results, spreads, and per-op losses: [BENCHMARKS.md](BENCHMARKS.md#honest-losses). What they say:
+
+- **Python loses every operation to its spawn floor, and wins on capability only.** Python's `startup_help` median is 28.518 ms against Rust's 5.921 ms (4.82x), paid before any work happens, so small ops are dominated by interpreter startup (e.g. `read_small` 29.123 vs 6.02 ms, `glob_tree` 48.358 vs 7.573 ms). Python's edge is regex capability — it is the only engine that accepts pattern backreferences, and one of two (with Rust) that accept lookahead (see the capability table above) — but the timed regex ops deliberately use patterns every engine accepts with identical semantics, so that capability advantage is excluded from the speed comparison.
+- **Go wins `regex_replace` outright.** Go 75.702 ms; Rust 147.203 ms (loses 1.94x), Blood 157.9 ms (loses 2.09x), Python 143.134 ms (loses 1.89x). If your workload is regex-replace over huge files, Go is the engine to beat. Note the wide spreads on this op in the raw data (e.g. Go min–max 44.745–155.692 ms): treat the exact ratio as noisy, the winner as consistent with prior runs.
+- **Blood wins nothing in this run.** It never beats the best engine; its closest results are `startup_help` (6.611 vs Rust 5.921 ms, 1.12x) and `read_large` (7.691 vs 6.328 ms, 1.22x), and it trails furthest on `regex_replace` (2.09x behind Go) and `write_large` (45.588 vs Rust 22.349 ms, 2.04x).
+
+### Where forgers is not faster
+
+- Small one-shot ops via the Python shims: you pay ~28.5 ms of interpreter startup before the tool does anything. Use the Rust (or Go/Blood) binaries for latency-sensitive loops; keep Python as the no-build fallback.
+- `regex_replace` on Rust/Blood/Python (above): the hand/VM/interpreter regex paths lose 1.89x–2.09x to Go's RE2 median.
+## Install
 
 ```powershell
-editrs-write replace hello.txt hello HELLO --count 1
-# hello.txt: 1 replacement(s) applied
-editrs-read check hello.txt
-# hello.txt: bytes=11 bom=false nl=LF json=- sha256=a6ff7376c7df
-editrs-regex grep 'ne+dle' src/
-editrs-glob '**/*.txt'
+pwsh -NoProfile -File scripts/install-to-tools.ps1                 # default target: ~/.config/muse/_tools
+pwsh -NoProfile -File scripts/install-to-tools.ps1 -TargetDir <dir> # explicit target
 ```
 
-From the repo root, Python entries work from any cwd: `python Q:\…\python\edit-read.py read <abs-file>`.
+The script syncs 23 files: the 4 Rust executables from `rust/dist/`, the 4 Go executables from `go/dist/`, the 4 Blood executables from `blood/dist/`, the 4 Python shims from `python/edit-*.py`, and the 7 `python/forgers_pkg/*.py` modules. It preflights before touching the target: any missing or empty source (sole exception: the legitimately empty `forgers_pkg/__init__.py`) refuses with exit 1 and the target untouched. After copying it prints a per-file SHA-256 source==dest table and exits 1 on any mismatch. Reruns are idempotent.
 
 ## Layout
 
 ```
 forgers/
-|-- rust/       # editrs-{read,write,regex,glob}: src\lib.rs gate + src\bin\ thin mains,
-|               #   modules common/read/write/regex/glob.rs, Cargo [[bin]] x4
-|-- go/         # edit-{read,write,regex,glob}: cmd\ thin mains, internal\forger\ modules
+|-- rust/       # editrs-{read,write,regex,glob}: src/lib.rs gate + src/bin/ thin mains
+|-- go/         # edit-{read,write,regex,glob}: cmd/ thin mains, internal/forger/ modules
 |-- blood/      # editblood-{read,write,regex,glob}: edit-{ability}.blood entries
-|               #   (namespace editblood.<tool>) over common/read/write/regex/glob.blood
-|-- python/     # editpy-{read,write,regex,glob}: edit-{ability}.py entries over
-|               #   forgers_pkg\{common,read,write,regex,glob,cli}.py
-|-- evals/      # reusable testing ground (below): shared fixtures + per-home suites/benches
-|-- scripts/    # build-blood.ps1 (4-tool scratch build); smoke-parity.py (retired with monolith, see below)
-|-- results/    # hailmary sweeps (before/after evidence), gauntlet, race runners
+|-- python/     # edit-{read,write,regex,glob}.py shims over forgers_pkg/
+|-- evals/      # testing ground: shared fixtures, per-home suites, differential/adversarial, bench
+|-- scripts/    # install-to-tools.ps1, build-blood.ps1
+|-- results/    # historical sweeps (see Evidence — not current numbers)
 `-- SPEC.md     # the contract all 16 tools implement
 ```
-
-Module map per home: `common` (encoding sniff/decode/encode, locks, guards, count-spec, hash) is shared plumbing; `read`/`write`/`regex`/`glob` hold the ability; a thin entry file gates the CLI per tool. Splits were verbatim moves (AST/line-multiset verified per home) — no logic changed en route.
-
-## Guarantees (SPEC, all tools)
-
-- UTF-8 output without BOM; BOM stripped on read; UTF-16/Latin-1 round-trips per SPEC tiers; binary files (NUL in first 8 KB) refused by read/write, skipped by grep.
-- Per-file newline style preserved (CRLF stays CRLF); writes atomic (temp + rename, no leftovers); backup to `<file>.pre-edit.bak` unless `--no-backup`.
-- Count guard `--count=N|>=N|any` (default exact 1) and `--hash=<prefix>` guard: failure → nonzero exit, target byte-identical, error names the op/index.
-- `batch` is all-or-nothing: every op validates in memory first; any failure writes nothing. Diffs are `git apply`-clean (LF, CRLF, and no-trailing-newline shapes), `--dry-run` diffs without writing.
-- Mutations serialize per target file across processes (OS-released lock keyed by path hash, `%TEMP%\forgers-locks`): disjoint edits both land, stale guards fail rc2 instead of clobbering.
-
-## Evals — verify it yourself
-
-`evals/` is a from-scratch testing ground (not borrowed from the old gauntlet): a seeded deterministic fixture generator (41 fixtures: CRLF/LF, BOM tiers, Latin-1, binary, JSON/JSONC/TOML/.env, unicode/space names, a 200k-line file) frozen in `evals/manifest.json`, and per-home runners whose expected values derive from SPEC.md — never from an engine's own output (no golden-master debt).
-
-```powershell
-python evals/gen_fixtures.py            # fixtures -> %TEMP%\forgers-evals-fixtures
-python evals/run_evals.py               # shared suite vs any rebuilt monolith-era binaries (legacy)
-python evals/go/run_go_evals.py         # per-home suites (--tool read|write|regex|glob, --quick)
-python evals/rust/run_rust_evals.py
-python evals/python/run_python_evals.py
-python evals/blood/run_blood_evals.py
-```
-
-Fresh per-home results (2026-12-27, full runs):
-
-| Home | Tools | Pass | Xfail (SPEC-cited) | Skip | Cases |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Go | `edit-*` | 197 | 0 | 6 | 203 |
-| Rust | `editrs-*` | 193 | 4 | 6 | 203 |
-| Python | `editpy-*` | 196 | 1 | 6 | 203 |
-| Blood | `editblood-*` | 196 | 1 | 6 | 203 |
-
-The 6 skips per home are the retired `serve_*` cases (SPEC §8). Known xfails, all inherited from the monolith era and tracked in the runners: Rust — `jsonset_bad_type` accepts `--type=bogus`, `tomlset_missing_file_refused` + `envset_missing_file_refused` create instead of refusing rc2, `envset_existing` drops a trailing comment; Python + Blood — `batch` writes `.pre-edit.bak` despite `--no-backup` (SPEC v6.2).
-
-## Benchmarks
-
-Homes were built and benched **sequentially** (one home at a time, fixtures warm-read before timing, medians, errors = 0) so no bench ever fought another for CPU. Full per-case JSON: `evals/<home>/bench-<home>.json`.
-
-### Per-tool bench (11 cases × 7 rounds, ms, 2026-12-27)
-
-Winner per case across all 16 tools:
-
-| Case | Winner | ms | Case | Winner | ms |
-| --- | --- | ---: | --- | ---: | ---: |
-| read_head_small | Rust read | 8.4 | glob_tree_starstar | Rust glob | 8.5 |
-| replace_small | Rust write | 11.3 | read_tail_huge | Rust read | 10.2 |
-| append_small | Rust write | 10.9 | grep_literal_medium | Blood regex | 10.0 |
-| read_mid_medium | Rust read | 8.8 | grep_regex_medium | Rust regex | 9.5 |
-| hash_medium | Rust read | 10.4 | grep_huge | Blood regex | 15.4 |
-| | | | regex_replace_huge | **Go regex** | **36.6** |
-
-Geomean over the 11 cases (includes the 200k-line `regex_replace_huge`, where Go is 2.0× Python and 3.4× Rust): Rust 13.25 ms · Go 13.82 ms · Blood 13.95 ms · Python 46.16 ms. Wins: Rust 8/11, Blood 2/11, Go 1/11, Python 0/11. Python's per-tool cold cost is interpreter startup (~30 ms floor); it remains the no-build fallback.
-
-Per-tool tables (median ms):
-
-| Case | Rust | Go | Blood | Python |
-| --- | ---: | ---: | ---: | ---: |
-| read_head_small | 8.4 | 11.3 | 10.3 | 37.1 |
-| replace_small | 11.3 | 13.5 | 12.3 | 39.2 |
-| append_small | 10.9 | 13.0 | 12.4 | 38.2 |
-| read_mid_medium | 8.8 | 11.4 | 9.8 | 36.6 |
-| grep_literal_medium | 12.0 | 11.1 | 10.0 | 50.7 |
-| grep_regex_medium | 9.5 | 11.5 | 10.2 | 51.0 |
-| hash_medium | 10.4 | 11.2 | 10.5 | 39.5 |
-| glob_tree_starstar | 8.5 | 11.6 | 9.7 | 48.1 |
-| read_tail_huge | 10.2 | 11.9 | 10.7 | 38.3 |
-| grep_huge | 19.0 | 21.6 | 15.4 | 70.7 |
-| regex_replace_huge | 124.6 | 36.6 | 145.2 | 75.1 |
-
-Reproduce: `python evals/<home>/bench_<home>.py --json evals/<home>/bench-<home>.json` (home = go|rust|python|blood).
-
-### Before → after: monolith → modulized (same protocol)
-
-The 29-category hailmary sweep ([results/hailmary/bench.py](results/hailmary/bench.py)) was re-run after the phase-1 split with the identical sequential-block, warm-fixture protocol — [hunt-final.json](results/hailmary/hunt-final.json) (monoliths, 2026-12-26) vs [modulized.json](results/hailmary/modulized.json) (split modules, 2026-12-27), errors = 0 both:
-
-| Engine | Geomean before | Geomean after | Speedup | Time reduction | Category wins (of 29) |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Rust | 9.80 ms | 9.60 ms | 1.02× | −2.1% | 16 → 17 |
-| Blood | 10.79 ms | 10.34 ms | 1.04× | −4.2% | 10 → 11 |
-| Go | 12.13 ms | 11.83 ms | 1.03× | −2.5% | 2 → 0 |
-| Python | 31.48 ms | 24.39 ms | 1.29× | −22.5% | 1 → 1 |
-
-Read this honestly: the split was verbatim, so ≈1.0× is the expected result — modulization cost nothing measurable (all deltas within day-to-day host noise except Python's). The payoff is structural: per-ability tools, per-tool evals, and modules that can now be tuned one at a time. Speed work is next, per module, measured on the per-home benches above.
 
 ## What's retired
 
 - **One-binary monoliths** (`editrs.exe`, `editgo.exe`, `editblood.exe`, `edit.py`): deleted; replaced by the 16 per-ability tools.
-- **`serve` daemon + `exec`/`run` op** (SPEC §8): a one-binary surface with no per-tool home. Dropped from all homes; the 6 `serve_*` eval cases SKIP per home. Server-specific code remains in-tree unreachable (noted per home) pending a deliberate daemon-tool decision.
-- **`scripts/smoke-parity.py`** drove one binary with all commands; after the split it produces 18 expected cross-tool refusals (Blood home verified). Per-home runners in `evals/` replace it; the script is kept for the legacy record.
+- **`serve` daemon + `exec`/`run` op** (SPEC §8): a one-binary surface with no per-tool home. Dropped from all homes; the 6 `serve_*` eval cases SKIP per home.
+- **`scripts/smoke-parity.py`** drove one binary with all commands; per-home runners in `evals/` replace it.
 
-## Method and caveats
+## Evidence index
 
-- Sequential blocks per category/home; fixtures warm-read before every timed run (first-touch OS filter cost ~170 ms on this host is identical for every contender and excluded). Medians shown; absolute ms are host-specific (single Windows host), ratios are the finding.
-- Before/after sweeps ran on different days under the same protocol; treat ≤5% deltas as noise, the Python −22.5% as the only real movement.
-- Per-home benches: 11 cases × 7 rounds, fired once each, alone, after correctness green.
+- [SPEC.md](SPEC.md) — the frozen contract (header carries the verification status)
+- [evals/README.md](evals/README.md) — runners, flags, oracle independence, how to add cases
+- [evals/parity-matrix.md](evals/parity-matrix.md) — generated per-engine × per-ability counts (do not hand-edit)
+- [BENCHMARKS.md](BENCHMARKS.md) + `benchmarks.json` / `benchmarks.csv` — current honest benchmark tables and raw JSON (2026-12-30 run); `evals/bench/summary.md` + `evals/bench/results.json` are the superseded 2026-12-29 run
+- `factory/proof/wave2/probe-t4.md` — differential/adversarial run records; `probe-t5.md` — bench records; `probe-t7.md` — install/sync records
 
-## Evidence
+Superseded figures: the 2026-12-27 per-home results (193–197 pass with SPEC-cited xfails) and the 2026-12-29 `evals/bench/` run (final rerun `results.json` sha256 `1ea8086d…`, 14:31 UTC) are superseded by the 2026-12-30 honest run in [BENCHMARKS.md](BENCHMARKS.md) quoted above. Historical artifacts remain in-tree under `results/` and `evals/<home>/` — do not quote them as current.
 
-- [evals/README.md](evals/README.md) — testing-ground design, case inventory, how to add cases
-- [results/hailmary/hunt-final.json](results/hailmary/hunt-final.json) / [modulized.json](results/hailmary/modulized.json) — before/after 29-category sweeps
-- [evals/go/bench-go.json](evals/go/bench-go.json), [evals/rust/bench-rust.json](evals/rust/bench-rust.json), [evals/python/bench-python.json](evals/python/bench-python.json), [evals/blood/bench-blood.json](evals/blood/bench-blood.json) — per-tool bench JSON
-- [SPEC.md](SPEC.md) — the frozen contract (v7: encoding, git-diff shapes, locking, v6 ops)
-- [results/default-summary.md](results/default-summary.md) — pre-reset default-engine evidence (historical)
+## License
+
+No LICENSE file in this repo yet.

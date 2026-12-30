@@ -1,0 +1,224 @@
+---
+name: forgers
+description: Guarded, atomic file read/write/regex/glob tools in four engines (Rust, Go, Blood, Python) with one frozen CLI contract. Use instead of built-in file tools when you need byte-exact writes, guard checks (--count/--hash), encoding/newline preservation, or cross-engine parity. Default engine is Rust unless you state a preference or need Python-only regex constructs.
+---
+
+# forgers — default choice first
+
+**Use Rust by default.** Measured 2026-12-30 on the NECESSE host
+(Reproduce: `python evals/bench/run_honest_bench.py`; full table in
+[BENCHMARKS.md](BENCHMARKS.md)):
+
+| Operation | Default | Median | Runner-up |
+|---|---|---|---|
+| startup (spawn floor) | Rust | 5.921 ms | Blood 6.611 ms |
+| read small / large | Rust | 6.02 / 6.328 ms | Blood 7.173 / 7.691 ms |
+| write small / large | Rust | 9.821 / 22.349 ms | Blood / Go |
+| grep (regex over 650-file tree) | Rust | 101.365 ms | Blood 112.442 ms |
+| glob (`**/*.txt`, 650 files) | Rust | 7.573 ms | Blood 9.317 ms |
+| regex replace (count=1, 12 MB copy) | Go | 75.702 ms | Python 143.134 ms (noisy — see below) |
+
+Python pays a ~28.5 ms spawn floor on every invocation and wins nothing on
+speed, but it is the only engine for backreference patterns (and one of two
+for lookahead). Blood won no operation in this run; it is closest on startup
+and `read_large`.
+
+Small ops are startup-dominated (Rust `read_small` 6.02 ms vs its 5.921 ms
+spawn floor); large ops show true throughput (Rust `write_large` 22.3 ms vs
+Python 53.1 ms). The `regex_replace` margin is high-variance (Go spread
+44.7–155.7 ms; a 7-rep trial crowned Python) — treat Go's win there as
+provisional, and re-run the benchmark before quoting it.
+
+## Selection rules (in order — first match wins)
+
+1. **Explicit preference always wins.** If the user/agent names an engine or
+   binary, use it. Stats never override a stated preference.
+2. **Capability outranks speed.** Pattern needs a backreference → Python only.
+   Needs lookahead → Python or Rust. RE2-safe patterns → any engine can run;
+   unsupported constructs refuse rc2 naming the construct, in every engine.
+3. **Availability.** Use only an engine actually built/installed and
+   smoke-tested on this host.
+4. **Per-op winner** from the latest sealed benchmark on this host/platform
+   (table above; Windows numbers never transfer to another OS/arch).
+5. **Tie-break** (within 1.05x): Rust, then lower spawn cost, then Python.
+
+**Fallback when the default is missing** (binary absent or fails to run):
+Rust → Go (Blood for pure read/startup-shaped work) → Python. Tell the caller
+on stderr when you fall back; never substitute silently mid-operation.
+Python is always the last resort: it needs only `python` on PATH.
+
+## Probe before use (30 seconds)
+
+```powershell
+python --version; go version; cargo --version; blood -V
+rustup target list --installed   # must list x86_64-pc-windows-gnu for the Rust build below
+Test-Path "$env:USERPROFILE\.config\muse\_tools\forgers\editrs-read.exe"
+```
+
+Then one foreign-cwd smoke read from `$env:TEMP` before trusting an install:
+
+```powershell
+$probe = Join-Path $env:TEMP "forgers-probe.txt"
+[IO.File]::WriteAllText($probe, "hello needle`n")
+& "$env:USERPROFILE\.config\muse\_tools\forgers\editrs-read.exe" read $probe --head=1
+```
+
+## Self-install (repo root = this repo)
+
+Rust (toolchain: cargo):
+
+```powershell
+cargo build --release --target x86_64-pc-windows-gnu --manifest-path rust\Cargo.toml
+New-Item -ItemType Directory -Force rust\dist | Out-Null
+Copy-Item rust\target\x86_64-pc-windows-gnu\release\editrs-*.exe rust\dist\ -Force
+```
+
+Create `rust\dist` first: in a clean tree it does not exist, and copying
+several exes to a missing `rust\dist\` writes a single file named `dist`
+instead of a directory — the installer then refuses all four Rust exes as
+missing. (Go and Blood create their `dist` dirs themselves.)
+
+Go (toolchain: go):
+
+```powershell
+Push-Location go
+go build -o dist/edit-read.exe  ./cmd/edit-read
+go build -o dist/edit-write.exe ./cmd/edit-write
+go build -o dist/edit-regex.exe ./cmd/edit-regex
+go build -o dist/edit-glob.exe  ./cmd/edit-glob
+Pop-Location
+```
+
+Blood (toolchain: blood; builds via scratch staging only, never by hand):
+
+```powershell
+pwsh -NoProfile -File scripts\build-blood.ps1
+```
+
+Python: no build step. The four shims `python\edit-*.py` and the package
+`python\forgers_pkg\` must travel together (each shim puts its own directory
+on `sys.path`). Run them as `python <path>\edit-read.py ...` — the shebang
+is inert under PowerShell.
+
+Install every built engine into the harness home (hash-verified, idempotent,
+refuses before touching the target if a source is missing):
+
+```powershell
+pwsh -NoProfile -File scripts\install-to-tools.ps1 -TargetDir "$env:USERPROFILE\.config\muse\_tools\forgers"
+```
+
+Harness home after install: `C:\Users\nathan\.config\muse\_tools\forgers\`
+holds all 16 tools (`editrs-*`, `edit-*`, `editblood-*`, `edit-*.py` +
+`forgers_pkg\`). That copy is generated by the script only — never hand-patch
+it; fix the repo engine and re-run the installer.
+
+Verify the install from a foreign cwd — every engine must run
+read/write/regex/glob with rc0:
+
+```powershell
+$F = "$env:USERPROFILE\.config\muse\_tools\forgers"
+$names = @("editrs-read.exe","editrs-write.exe","editrs-regex.exe","editrs-glob.exe","edit-read.exe","edit-write.exe","edit-regex.exe","edit-glob.exe","editblood-read.exe","editblood-write.exe","editblood-regex.exe","editblood-glob.exe","edit-read.py","edit-write.py","edit-regex.py","edit-glob.py","forgers_pkg\__init__.py")
+$missing = @($names | Where-Object { -not (Test-Path -LiteralPath (Join-Path $F $_)) })
+if ($missing) { throw "missing from harness home: $($missing -join ', ')" }
+$work = Join-Path $env:TEMP "forgers-smoke-$PID"
+New-Item -ItemType Directory -Force $work | Out-Null
+$seed = Join-Path $work "seed.txt"
+[IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
+Push-Location $work
+& "$F\editrs-read.exe" read $seed --head=1
+& "$F\editrs-write.exe" write $seed --text "changed needle" --no-backup
+& "$F\editrs-regex.exe" grep needle $seed
+& "$F\editrs-glob.exe" glob "*.txt" "--root=$work"
+[IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
+Copy-Item $seed $work\go.txt -Force
+& "$F\edit-read.exe" read $work\go.txt --head=1
+& "$F\edit-write.exe" write $work\go.txt --text "changed needle" --no-backup
+& "$F\edit-regex.exe" grep needle $work\go.txt
+& "$F\edit-glob.exe" glob "*.txt" "--root=$work"
+[IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
+Copy-Item $seed $work\blood.txt -Force
+& "$F\editblood-read.exe" read $work\blood.txt --head=1
+& "$F\editblood-write.exe" write $work\blood.txt --text "changed needle" --no-backup
+& "$F\editblood-regex.exe" grep needle $work\blood.txt
+& "$F\editblood-glob.exe" glob "*.txt" "--root=$work"
+[IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
+Copy-Item $seed $work\py.txt -Force
+python "$F\edit-read.py" read $work\py.txt --head=1
+python "$F\edit-write.py" write $work\py.txt --text "changed needle" --no-backup
+python "$F\edit-regex.py" grep needle $work\py.txt
+python "$F\edit-glob.py" glob "*.txt" "--root=$work"
+Pop-Location
+```
+
+## Invocation (same grammar in every engine)
+
+One tool per operation family. A foreign op fails rc2 naming the tool's own
+command set. Positional payload refuses rc2 — always `--text` or `--from`.
+
+```powershell
+$F = "$env:USERPROFILE\.config\muse\_tools\forgers"
+
+# Rust (default)
+& "$F\editrs-read.exe"  read FILE.txt --head=20          # also --tail=N / --lines=A-B / --full
+& "$F\editrs-read.exe"  check FILE.txt                   # bytes/bom/nl/json/sha256
+& "$F\editrs-read.exe"  hash FILE.txt                    # <sha256>  <path>
+& "$F\editrs-write.exe" write FILE.txt --text "hello" --no-backup
+& "$F\editrs-write.exe" write FILE.txt --from payload.txt
+& "$F\editrs-write.exe" append FILE.txt --text "more"
+& "$F\editrs-write.exe" replace FILE.txt OLD NEW --count=1 --dry-run
+& "$F\editrs-write.exe" set config.json server.port 8080 --type=int
+& "$F\editrs-regex.exe" grep PATTERN FILE.txt            # prints path:line:text
+& "$F\editrs-regex.exe" regex FILE.txt OLD NEW --count=1 # FILE first, unlike grep
+& "$F\editrs-glob.exe"  glob "**/*.txt" --root=DIR
+
+# Go — identical grammar, edit-*.exe
+& "$F\edit-read.exe"  read FILE.txt --head=20
+& "$F\edit-write.exe" write FILE.txt --from payload.txt
+& "$F\edit-regex.exe" grep PATTERN FILE.txt
+& "$F\edit-glob.exe"  glob "**/*.txt"
+
+# Blood — identical grammar, editblood-*.exe
+& "$F\editblood-read.exe"  read FILE.txt --head=20
+& "$F\editblood-write.exe" write FILE.txt --from payload.txt
+& "$F\editblood-regex.exe" grep PATTERN FILE.txt
+& "$F\editblood-glob.exe"  glob "**/*.txt"
+
+# Python — identical grammar, python prefix required
+python "$F\edit-read.py"  read FILE.txt --head=20
+python "$F\edit-write.py" write FILE.txt --from payload.txt
+python "$F\edit-regex.py" grep PATTERN FILE.txt
+python "$F\edit-glob.py"  glob "**/*.txt"
+```
+
+Any tool, any subcommand: `<tool> <cmd> --help` exits 0 with the grammar.
+Run that instead of guessing flags.
+
+## Parity contract (summary — SPEC.md is normative)
+
+- Exit codes identical in all engines: `0` success/help, `1` check-bad /
+  grep no-match / glob no-match, `2` everything else (stderr
+  `{prog}: error: ...`, stdout stays clean).
+- Stdout is UTF-8 without BOM. Newlines and encodings are preserved per file
+  (UTF-16 with BOM, UTF-8, Latin-1 byte-preserving); new files use LF.
+  Binary files (NUL in first 8 KB) refuse rc2; `grep` skips them.
+- Writes are atomic (temp file + rename) with a `<file>.pre-edit.bak` backup
+  unless `--no-backup`. Guards `--count=N|>=N|any` (default exact 1) and
+  `--hash=PREFIX` fail rc2 and leave the target byte-identical.
+- Lines over 200 chars elide to 200 chars + `...[+N chars]` unless `--full`.
+- The one intentional asymmetry is regex power, not semantics: Python alone
+  accepts backreferences; Python+Rust accept lookahead; Go/Blood (RE2)
+  refuse rc2 naming the construct. An expected refusal is a parity pass.
+- PowerShell gotcha: non-ASCII `--text` can mangle. Use `--from FILE` for
+  non-ASCII payloads (or call the exe via Python `subprocess`).
+
+Full contract: [SPEC.md](SPEC.md). Design rationale and rejected alternatives:
+[FORGERS-DESIGN.md](FORGERS-DESIGN.md).
+
+## Re-run the benchmarks
+
+```powershell
+python evals\bench\run_honest_bench.py   # repo root; writes BENCHMARKS.md/.json/.csv
+```
+
+Label the table STALE and regenerate after any engine version change, host
+change, or 90 days. Never hand-edit the generated numbers.
