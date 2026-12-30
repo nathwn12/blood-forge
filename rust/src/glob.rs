@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use crate::common::*;
 
-// ---------------- glob + directory grep expansion (v6) ----------------
 pub(crate) fn norm_forward(p: &str) -> String {
     let s = p.replace('\\', "/");
     let mut rooted = false;
@@ -66,9 +65,6 @@ pub(crate) fn basename_is_git(p: &str) -> bool {
     }
 }
 
-// Recursive file walk: yields (full path as constructed, root-relative path
-// with forward slashes). `.git` directories are always skipped; symlinked
-// directories are not descended, symlinked files are listed.
 pub(crate) fn walk_files_rel(base: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     if basename_is_git(base) {
@@ -171,8 +167,6 @@ pub(crate) enum FnTok {
     Cls(bool, Vec<(char, char)>),
 }
 
-// Case-insensitive fnmatch over a whole string (`*` spans `/`, as in Python
-// fnmatchcase): `*`, `?`, `[...]` with `[!...]` negation.
 pub(crate) fn fnmatch_compile(pattern: &str) -> Vec<FnTok> {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
     let mut toks: Vec<FnTok> = Vec::new();

@@ -1,6 +1,3 @@
-// editgo forger package: per-ability tools (edit-read/edit-write/edit-regex/edit-glob).
-// Package-level logic moved verbatim from the Phase-1 split modules; only
-// package/export lines, the per-tool dispatch, and the error prefix changed.
 package forger
 
 import (
@@ -13,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// ---- Field helpers for ops ----
 
 func reqString(v interface{}, field string) (string, *xerr) {
 	s, ok := v.(string)
@@ -95,8 +90,6 @@ func optExpectHash(op *JObj) interface{} {
 	}
 	return nil
 }
-
-// ---- CLI plumbing ----
 
 func fail(msg string) int {
 	fmt.Fprintf(os.Stderr, "%s: error: %s\n", progName, msg)
@@ -330,8 +323,6 @@ func extrasErr(p *parsedArgs, n int) string {
 	}
 	return ""
 }
-
-// ---- CLI ops ----
 
 func opStripBom(files []string) int {
 	rel, lerr := lockPaths(files)
@@ -719,7 +710,6 @@ func readPayloadText(opsSrc string) (string, *xerr) {
 	return fragText(opsSrc)
 }
 
-// parseOpsPayload accepts a JSON document (object/list) or JSONL ops.
 func parseOpsPayload(data string) (interface{}, *xerr) {
 	v, jerr := parseJSONDoc(data)
 	if jerr == nil {
@@ -845,8 +835,6 @@ func opHashCLI(files []string) int {
 	return 0
 }
 
-// ---- Per-tool dispatch (Phase 2 home split) ----
-
 var progName = "edit.py"
 var usageText string
 
@@ -889,7 +877,63 @@ func usageFor(tool string) string {
 	return sb.String()
 }
 
-// Run is the exported entry point for the four per-ability tools.
+func subUsageText(cmd string, specs []flagSpec) string {
+	var pos string
+	switch cmd {
+	case "read", "delete", "write", "append":
+		pos = "FILE"
+	case "check", "hash", "strip-bom":
+		pos = "FILE..."
+	case "replace":
+		pos = "FILE OLD NEW"
+	case "json-set", "set", "toml-set", "env-set":
+		pos = "FILE KEY VALUE"
+	case "rename":
+		pos = "OLD NEW"
+	case "batch":
+		pos = "[--ops FILE]"
+	case "grep":
+		pos = "PATTERN FILE..."
+	case "regex":
+		pos = "FILE PATTERN REPL"
+	case "glob":
+		pos = "PATTERN..."
+	}
+	seen := map[string]int{}
+	var opts []string
+	for _, sp := range specs {
+		name := "--" + sp.Long
+		if sp.Short != 0 {
+			name += " (-" + string(sp.Short) + ")"
+		}
+		if sp.TakesValue {
+			name += "=VALUE"
+		}
+		if idx, ok := seen[sp.Dest]; ok {
+			opts[idx] += "|" + name
+			continue
+		}
+		seen[sp.Dest] = len(opts)
+		opts = append(opts, name)
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "usage: %s %s [-h]", progName, cmd)
+	for _, o := range opts {
+		sb.WriteString(" [" + o + "]")
+	}
+	if pos != "" {
+		sb.WriteString(" " + pos)
+	}
+	sb.WriteString("\n")
+	if len(opts) > 0 {
+		sb.WriteString("\noptions:\n")
+		for _, o := range opts {
+			fmt.Fprintf(&sb, "  %s\n", o)
+		}
+	}
+	return sb.String()
+}
+
 func Run(tool string, argv []string) int {
 	spec, ok := tools[tool]
 	if !ok {
@@ -899,8 +943,6 @@ func Run(tool string, argv []string) int {
 	usageText = usageFor(tool)
 	return runTool(tool, argv)
 }
-
-// ---- Dispatch ----
 
 var hashFlagSpecs = []flagSpec{
 	{Long: "expect-hash", Dest: "expect_hash", TakesValue: true},
@@ -1010,7 +1052,6 @@ func runTool(tool string, argv []string) int {
 	default:
 		return usageErr(fmt.Sprintf("argument op: invalid choice: '%s' (choose from %s)", cmd, toolChoices(tool)))
 	}
-	// v6.1 arity-literal slots per subcommand (see SPEC.md Flag-collision fix).
 	literalSlots := 0
 	switch cmd {
 	case "strip-bom":
@@ -1024,7 +1065,7 @@ func runTool(tool string, argv []string) int {
 	}
 	p := parseArgs(rest, specs, literalSlots)
 	if p.help {
-		fmt.Print(usageText)
+		fmt.Print(subUsageText(cmd, specs))
 		return 0
 	}
 	if p.errMsg != "" {

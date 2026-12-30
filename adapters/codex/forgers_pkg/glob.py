@@ -22,7 +22,6 @@ def _compile_glob_segs(slow):
             out.append((4, re.compile(fnmatch.translate(s))))
     return out
 
-
 def _glob_match_segs(psegs, tsegs):
     memo = {}
 
@@ -61,7 +60,6 @@ def _glob_match_segs(psegs, tsegs):
 
     return rec(0, 0)
 
-
 def _walk_files_rel(base):
     if os.path.basename(os.path.normpath(base)).lower() == ".git":
         return
@@ -83,7 +81,6 @@ def _walk_files_rel(base):
             except OSError:
                 continue
             yield e.path, prefix + e.name
-
 
 def core_glob(patterns, root="."):
     if patterns is None:
@@ -154,7 +151,6 @@ def core_glob(patterns, root="."):
                     results.add(prefix_out + rel)
     return sorted(results)
 
-
 def op_glob(args):
     pats = getattr(args, "patterns", None) or []
     root = getattr(args, "root", None) or "."
@@ -163,5 +159,3 @@ def op_glob(args):
         return 1
     _write_stdout("\n".join(results) + "\n")
     return 0
-
-

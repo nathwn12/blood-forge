@@ -16,7 +16,6 @@ def check_json(path, text):
                 pass
             raise OpError(f"{path}: invalid JSON ({e.msg} line {e.lineno} col {e.colno})")
 
-
 def core_check(files):
     lines = []
     bad = 0
@@ -58,12 +57,10 @@ def core_check(files):
         )
     return "\n".join(lines), bad
 
-
 def _elide_line(line):
     if len(line) > 200:
         return line[:200] + f"...[+{len(line) - 200} chars]"
     return line
-
 
 def _core_read_whole(path, head=None, tail=None, lines=None, full=False, meta=None):
     with open(path, "rb") as fh:
@@ -88,13 +85,11 @@ def _core_read_whole(path, head=None, tail=None, lines=None, full=False, meta=No
         ls = [_elide_line(line) for line in ls]
     return "\n".join(ls) + ("\n" if ls else "")
 
-
 class _ReadFallback(Exception):
-    """Windowed streaming cannot prove whole-file equivalence; use whole read."""
-
+    pass
 
 def _read_header_guard(fh, path):
-    """First-8KB guard shared by streaming reads (mirrors decode_clean tiers)."""
+
     fh.seek(0)
     head8 = fh.read(8192)
     if head8.startswith(_UTF16_LE_BOM) or head8.startswith(_UTF16_BE_BOM):
@@ -103,7 +98,6 @@ def _read_header_guard(fh, path):
         raise OpError(f"{path}: binary file (refusing to decode as text)")
     fh.seek(0)
 
-
 def _decode_window(data):
     if data.startswith(BOM):
         data = data[len(BOM):]
@@ -111,7 +105,6 @@ def _decode_window(data):
         return data.decode("utf-8")
     except UnicodeDecodeError:
         raise _ReadFallback
-
 
 def _stream_prefix(fh, need_nl):
     chunks = []
@@ -123,12 +116,8 @@ def _stream_prefix(fh, need_nl):
             break
     return b"".join(chunks)
 
-
 def _stream_window(fh, win_start, win_end):
-    """Chunked forward window: validate every read byte with an incremental
-    UTF-8 decoder, count newlines per chunk in C, retain only chunks from
-    the window-start line onward. _ReadFallback on any exotic break byte
-    before the window end, preserving whole-read splitlines semantics."""
+
     import codecs
 
     fh.seek(0)
@@ -178,7 +167,6 @@ def _stream_window(fh, win_start, win_end):
         data = data[:end_byte - start_byte]
     return _decode_window(data).splitlines()
 
-
 def _stream_tail(fh, n):
     if n <= 0:
         return b""
@@ -201,13 +189,12 @@ def _stream_tail(fh, n):
         data = data[idx + 1:]
     return data
 
-
 def core_read(path, head=None, tail=None, lines=None, full=False, meta=None):
     if meta is not None:
         return _core_read_whole(path, head, tail, lines, full=full, meta=meta)
-    # Window bounds with exactly the whole-read parse semantics.
+
     win_start = 1
-    win_end = None  # None = to EOF
+    win_end = None
     tail_n = None
     if lines:
         a, _, b = str(lines).partition("-")
@@ -240,17 +227,14 @@ def core_read(path, head=None, tail=None, lines=None, full=False, meta=None):
         ls = [_elide_line(line) for line in ls]
     return "\n".join(ls) + ("\n" if ls else "")
 
-
 _IDENTITY_TABLE = bytes(range(256))
 _EXOTIC_DEL = bytes(b for b in range(256) if b not in (0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0xC2, 0x85, 0xE2, 0x80, 0xA8, 0xA9))
 _EXOTIC_DEL_NCR = bytes(b for b in range(256) if b not in (0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0xC2, 0x85, 0xE2, 0x80, 0xA8, 0xA9))
 _EXOTIC_SINGLES = b"\x0b\x0c\x1c\x1d\x1e"
 _EXOTIC_SINGLES_CR = b"\x0b\x0c\x1c\x1d\x1e\r"
 
-
 def _exotic_breaks_present(raw, include_cr=True):
-    # One C translate pass keeps only exotic-candidate bytes; multi-byte
-    # U+0085/U+2028/U+2029 sequences are then confirmed with `in` probes.
+
     kept = raw.translate(_IDENTITY_TABLE, delete=_EXOTIC_DEL if include_cr else _EXOTIC_DEL_NCR)
     if not kept:
         return False
@@ -260,7 +244,6 @@ def _exotic_breaks_present(raw, include_cr=True):
             return True
     return b"\xc2\x85" in raw or b"\xe2\x80\xa8" in raw or b"\xe2\x80\xa9" in raw
 
-
 def core_hash(files):
     lines = []
     for path in files:
@@ -268,12 +251,10 @@ def core_hash(files):
             lines.append(f"{sha256_hex(fh.read())}  {path}")
     return "\n".join(lines)
 
-
 def op_check(args):
     text, bad = core_check(args.files)
-    print(text)
+    _write_stdout(text + "\n")
     return 1 if bad else 0
-
 
 def op_read(args):
     try:
@@ -282,12 +263,9 @@ def op_read(args):
         return fail(str(e))
     return 0
 
-
 def op_hash(args):
     try:
-        print(core_hash(args.files))
+        _write_stdout(core_hash(args.files) + "\n")
     except OSError as e:
         return fail(str(e))
     return 0
-
-

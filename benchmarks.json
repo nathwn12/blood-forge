@@ -1,0 +1,907 @@
+{
+ "generated_by": "evals/bench/run_honest_bench.py",
+ "reproduce": "python evals/bench/run_honest_bench.py",
+ "date": "2026-12-30T05:50:36+00:00",
+ "errors_zero": true,
+ "output_parity_all_same": true,
+ "protocol": {
+  "level": "CLI process spawn per timed run",
+  "reps": 9,
+  "warmups": 2,
+  "sequential": true,
+  "interleave": "rep-major round-robin across engines",
+  "fresh_copy_for_mutating_ops": true,
+  "warm_read_before_timing": true,
+  "scratch": "$env:TEMP (deleted after run unless --keep-scratch)",
+  "tie_band": "within 1.05x of best median"
+ },
+ "op_descriptions": {
+  "startup_help": "spawn floor: <read-tool> --help (rc0)",
+  "read_small": "read --head=3 on small.txt",
+  "read_large": "read --tail=5 on large.txt (multi-MB)",
+  "write_small": "write --text to a fresh file (--no-backup --no-fsync)",
+  "write_large": "write --from large.txt to a fresh file (--no-backup --no-fsync)",
+  "regex_search": "grep regex bench_regex_[0-9]+ over 650-file corpus",
+  "regex_replace": "regex replace count=1 at end of large.txt copy (--no-backup)",
+  "glob_tree": "glob **/*.txt over 650-file corpus"
+ },
+ "fixtures": {
+  "small.txt": {
+   "bytes": 71,
+   "sha256": "62b19b3665f576175988b9582e402876d0cc40bf7f318f7c83510078c9736d7f"
+  },
+  "large.txt": {
+   "bytes": 12066761,
+   "lines": 200001,
+   "sha256": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207"
+  },
+  "corpus": {
+   "files": 650,
+   "bytes": 15112847,
+   "aggregate_sha256": "ca4eeca078991dfb8252ed4ba8d5b953c9a84da2aa1d19b86c1faf09522eee33"
+  }
+ },
+ "ops": {
+  "startup_help": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": null,
+   "output_sha256_by_engine": {},
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": null,
+     "median_ms": 5.921,
+     "min_ms": 5.682,
+     "max_ms": 6.119,
+     "stdev_ms": 0.12,
+     "runs_ms": [
+      6.008,
+      5.944,
+      6.119,
+      5.917,
+      5.918,
+      5.682,
+      5.921,
+      5.937,
+      5.817
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": null,
+     "median_ms": 7.998,
+     "min_ms": 7.4,
+     "max_ms": 8.446,
+     "stdev_ms": 0.434,
+     "runs_ms": [
+      8.438,
+      8.446,
+      8.407,
+      7.4,
+      7.998,
+      8.283,
+      7.827,
+      7.513,
+      7.5
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": null,
+     "median_ms": 6.611,
+     "min_ms": 6.26,
+     "max_ms": 7.963,
+     "stdev_ms": 0.5,
+     "runs_ms": [
+      6.432,
+      6.632,
+      6.615,
+      6.611,
+      6.619,
+      6.383,
+      6.57,
+      6.26,
+      7.963
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": null,
+     "median_ms": 28.518,
+     "min_ms": 27.673,
+     "max_ms": 30.215,
+     "stdev_ms": 0.825,
+     "runs_ms": [
+      29.4,
+      28.951,
+      28.007,
+      27.785,
+      28.518,
+      28.169,
+      27.673,
+      28.651,
+      30.215
+     ]
+    }
+   }
+  },
+  "read_small": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+    "go": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+    "blood": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+    "python": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+     "median_ms": 6.02,
+     "min_ms": 5.359,
+     "max_ms": 6.822,
+     "stdev_ms": 0.4,
+     "runs_ms": [
+      5.359,
+      6.822,
+      6.02,
+      6.061,
+      6.13,
+      6.119,
+      5.948,
+      5.724,
+      5.72
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+     "median_ms": 8.32,
+     "min_ms": 7.662,
+     "max_ms": 9.295,
+     "stdev_ms": 0.647,
+     "runs_ms": [
+      9.089,
+      9.175,
+      8.509,
+      9.295,
+      8.32,
+      7.975,
+      7.677,
+      7.942,
+      7.662
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+     "median_ms": 7.173,
+     "min_ms": 6.703,
+     "max_ms": 7.818,
+     "stdev_ms": 0.462,
+     "runs_ms": [
+      7.818,
+      7.545,
+      7.322,
+      7.173,
+      7.804,
+      6.834,
+      6.747,
+      6.711,
+      6.703
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "66663af9c7aa341431a8ee2ff27b72abd06c9218f517bb6fef948e4803c19e03",
+     "median_ms": 29.123,
+     "min_ms": 28.017,
+     "max_ms": 33.395,
+     "stdev_ms": 1.635,
+     "runs_ms": [
+      29.486,
+      33.395,
+      29.363,
+      29.123,
+      28.411,
+      28.017,
+      28.017,
+      28.951,
+      29.981
+     ]
+    }
+   }
+  },
+  "read_large": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+    "go": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+    "blood": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+    "python": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+     "median_ms": 6.328,
+     "min_ms": 5.648,
+     "max_ms": 7.161,
+     "stdev_ms": 0.414,
+     "runs_ms": [
+      5.648,
+      7.161,
+      6.661,
+      6.13,
+      6.234,
+      6.323,
+      6.328,
+      6.546,
+      6.559
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+     "median_ms": 9.247,
+     "min_ms": 8.166,
+     "max_ms": 10.101,
+     "stdev_ms": 0.618,
+     "runs_ms": [
+      8.63,
+      9.244,
+      8.166,
+      9.828,
+      9.22,
+      9.912,
+      9.393,
+      9.247,
+      10.101
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+     "median_ms": 7.691,
+     "min_ms": 7.189,
+     "max_ms": 8.829,
+     "stdev_ms": 0.598,
+     "runs_ms": [
+      8.614,
+      7.479,
+      7.575,
+      7.691,
+      7.189,
+      8.829,
+      7.699,
+      8.63,
+      7.604
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1d75586bcab89038eba95e1c57583d8f2a2a8d8c6839cb51c3a68b50c86cf929",
+     "median_ms": 28.992,
+     "min_ms": 28.097,
+     "max_ms": 30.466,
+     "stdev_ms": 0.788,
+     "runs_ms": [
+      28.097,
+      29.068,
+      28.992,
+      28.751,
+      30.466,
+      28.599,
+      30.033,
+      29.691,
+      28.393
+     ]
+    }
+   }
+  },
+  "write_small": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+    "go": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+    "blood": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+    "python": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+     "median_ms": 9.821,
+     "min_ms": 9.135,
+     "max_ms": 10.014,
+     "stdev_ms": 0.336,
+     "runs_ms": [
+      9.821,
+      9.206,
+      10.014,
+      9.135,
+      9.794,
+      9.949,
+      9.83,
+      9.865,
+      9.343
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+     "median_ms": 12.23,
+     "min_ms": 11.287,
+     "max_ms": 13.049,
+     "stdev_ms": 0.563,
+     "runs_ms": [
+      12.23,
+      12.141,
+      12.673,
+      11.287,
+      12.985,
+      11.936,
+      13.049,
+      12.321,
+      11.873
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+     "median_ms": 11.667,
+     "min_ms": 10.589,
+     "max_ms": 13.039,
+     "stdev_ms": 0.818,
+     "runs_ms": [
+      10.589,
+      11.954,
+      10.782,
+      11.87,
+      11.969,
+      10.837,
+      11.667,
+      10.722,
+      13.039
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "1dd9c18a1a23af65a3c5e14ef2b2794a6bc6f376a7828a6ab46744bc2451eafb",
+     "median_ms": 34.143,
+     "min_ms": 32.918,
+     "max_ms": 35.09,
+     "stdev_ms": 0.652,
+     "runs_ms": [
+      34.681,
+      33.599,
+      34.143,
+      32.918,
+      34.009,
+      35.09,
+      33.68,
+      34.398,
+      34.5
+     ]
+    }
+   }
+  },
+  "write_large": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+    "go": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+    "blood": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+    "python": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+     "median_ms": 22.349,
+     "min_ms": 21.177,
+     "max_ms": 22.783,
+     "stdev_ms": 0.494,
+     "runs_ms": [
+      22.075,
+      22.449,
+      21.177,
+      22.776,
+      22.783,
+      22.349,
+      22.446,
+      21.9,
+      22.225
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+     "median_ms": 26.327,
+     "min_ms": 25.474,
+     "max_ms": 27.434,
+     "stdev_ms": 0.651,
+     "runs_ms": [
+      25.482,
+      25.474,
+      26.598,
+      26.327,
+      26.373,
+      25.835,
+      25.844,
+      26.818,
+      27.434
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+     "median_ms": 45.588,
+     "min_ms": 44.729,
+     "max_ms": 47.604,
+     "stdev_ms": 0.905,
+     "runs_ms": [
+      44.882,
+      44.729,
+      45.953,
+      47.604,
+      46.368,
+      45.259,
+      45.414,
+      45.588,
+      46.485
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "44fe37ad3a55e74362d0f0577f58e9df765555a85b887f1225a8eee20b557207",
+     "median_ms": 53.144,
+     "min_ms": 52.251,
+     "max_ms": 55.958,
+     "stdev_ms": 1.108,
+     "runs_ms": [
+      52.68,
+      54.361,
+      53.055,
+      55.958,
+      53.264,
+      52.251,
+      53.144,
+      52.844,
+      53.6
+     ]
+    }
+   }
+  },
+  "regex_search": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+    "go": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+    "blood": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+    "python": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+     "median_ms": 101.365,
+     "min_ms": 100.483,
+     "max_ms": 102.151,
+     "stdev_ms": 0.618,
+     "runs_ms": [
+      101.365,
+      102.151,
+      100.586,
+      100.645,
+      101.543,
+      101.83,
+      100.483,
+      101.433,
+      100.603
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+     "median_ms": 117.077,
+     "min_ms": 114.013,
+     "max_ms": 123.812,
+     "stdev_ms": 3.696,
+     "runs_ms": [
+      122.318,
+      116.804,
+      115.857,
+      117.077,
+      123.812,
+      114.013,
+      118.121,
+      115.758,
+      123.687
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+     "median_ms": 112.442,
+     "min_ms": 108.189,
+     "max_ms": 129.679,
+     "stdev_ms": 6.486,
+     "runs_ms": [
+      129.679,
+      112.531,
+      110.412,
+      113.121,
+      112.442,
+      108.948,
+      108.189,
+      110.231,
+      115.376
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "86f87b2537eff21b77e98ad1f5da61d95b72b3af3e7ec4bf854a72c77aa563e5",
+     "median_ms": 125.598,
+     "min_ms": 122.695,
+     "max_ms": 128.94,
+     "stdev_ms": 2.116,
+     "runs_ms": [
+      125.598,
+      127.06,
+      122.695,
+      125.022,
+      128.249,
+      125.243,
+      123.463,
+      127.403,
+      128.94
+     ]
+    }
+   }
+  },
+  "regex_replace": {
+   "winner": "go",
+   "tie_within_1_05x": [
+    "go"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+    "go": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+    "blood": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+    "python": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+     "median_ms": 147.203,
+     "min_ms": 131.278,
+     "max_ms": 205.99,
+     "stdev_ms": 24.112,
+     "runs_ms": [
+      142.83,
+      144.155,
+      147.59,
+      180.7,
+      147.203,
+      135.126,
+      162.198,
+      131.278,
+      205.99
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+     "median_ms": 75.702,
+     "min_ms": 44.745,
+     "max_ms": 155.692,
+     "stdev_ms": 34.331,
+     "runs_ms": [
+      44.745,
+      155.692,
+      75.702,
+      83.682,
+      87.814,
+      89.987,
+      45.158,
+      60.852,
+      52.696
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+     "median_ms": 157.9,
+     "min_ms": 136.212,
+     "max_ms": 239.783,
+     "stdev_ms": 32.076,
+     "runs_ms": [
+      239.783,
+      157.9,
+      178.434,
+      136.212,
+      139.719,
+      171.168,
+      176.957,
+      152.873,
+      140.121
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "699ab93a012c16c02f49c708676cac4422a4845c0c05d768fa7c06cb0d7fde3f",
+     "median_ms": 143.134,
+     "min_ms": 75.827,
+     "max_ms": 178.5,
+     "stdev_ms": 38.955,
+     "runs_ms": [
+      174.679,
+      75.827,
+      107.527,
+      178.5,
+      143.134,
+      149.845,
+      77.42,
+      108.854,
+      153.948
+     ]
+    }
+   }
+  },
+  "glob_tree": {
+   "winner": "rust",
+   "tie_within_1_05x": [
+    "rust"
+   ],
+   "output_parity_same": true,
+   "output_sha256_by_engine": {
+    "rust": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+    "go": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+    "blood": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+    "python": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd"
+   },
+   "engines": {
+    "rust": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+     "median_ms": 7.573,
+     "min_ms": 7.141,
+     "max_ms": 9.183,
+     "stdev_ms": 0.64,
+     "runs_ms": [
+      9.183,
+      7.248,
+      7.158,
+      7.573,
+      7.653,
+      7.968,
+      7.141,
+      7.478,
+      8.068
+     ]
+    },
+    "go": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+     "median_ms": 12.741,
+     "min_ms": 12.045,
+     "max_ms": 14.474,
+     "stdev_ms": 0.722,
+     "runs_ms": [
+      14.474,
+      12.946,
+      12.045,
+      12.208,
+      12.54,
+      12.671,
+      13.426,
+      12.741,
+      12.841
+     ]
+    },
+    "blood": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+     "median_ms": 9.317,
+     "min_ms": 8.856,
+     "max_ms": 10.089,
+     "stdev_ms": 0.434,
+     "runs_ms": [
+      10.036,
+      9.317,
+      8.856,
+      9.217,
+      9.131,
+      10.089,
+      9.319,
+      9.035,
+      9.681
+     ]
+    },
+    "python": {
+     "errors": [],
+     "warmup_errors": [],
+     "output_sha256_first": "2237a66b86b59ca7ad9cfdb8cbc311021102988134ee8d6e1c023fc5c0ce54fd",
+     "median_ms": 48.358,
+     "min_ms": 47.621,
+     "max_ms": 50.492,
+     "stdev_ms": 0.867,
+     "runs_ms": [
+      50.492,
+      49.162,
+      48.008,
+      48.622,
+      48.358,
+      48.141,
+      48.196,
+      47.621,
+      49.228
+     ]
+    }
+   }
+  }
+ },
+ "provenance": {
+  "host": "NECESSE",
+  "os": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD Ryzen 7 5800X 8-Core Processor",
+  "versions": {
+   "python": "Python 3.15.3 (C:\\Users\\nathan\\AppData\\Local\\Python\\pythoncore-3.15-64\\python.exe)",
+   "go": "go version go1.27.5 windows/amd64",
+   "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+   "blood": "blood 0.0.25 (#02fef4fd, store vintage #e480e909)"
+  },
+  "binaries": {
+   "rust": {
+    "read": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\rust\\dist\\editrs-read.exe",
+     "bytes": 770048,
+     "sha256": "af270be742e98f45d76da54d64d32c5461ffba4499432aef494618a5f8ca02f6"
+    },
+    "write": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\rust\\dist\\editrs-write.exe",
+     "bytes": 770560,
+     "sha256": "b9f85b4e73074009fa035bb2bb389fc4ab3ad2e18a8b9b335adb45bd77872722"
+    },
+    "regex": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\rust\\dist\\editrs-regex.exe",
+     "bytes": 769536,
+     "sha256": "cfaa7c8f68663ce466008f19a21c01531954dcf1a91cedc27f29952a926b2a4c"
+    },
+    "glob": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\rust\\dist\\editrs-glob.exe",
+     "bytes": 433664,
+     "sha256": "f644d07e4b2a971c45ad6feb5f4f486baad7786e4f987663c787decfb66e3228"
+    }
+   },
+   "go": {
+    "read": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\go\\dist\\edit-read.exe",
+     "bytes": 4166144,
+     "sha256": "bb3e674800c6bd22a242abea5930e202654b5d17563cfc012c48ee2cc185b5ef"
+    },
+    "write": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\go\\dist\\edit-write.exe",
+     "bytes": 4166144,
+     "sha256": "487a0e2755b170a05d208f68001f1036970cb820fe621b42cf7f196a96e6638b"
+    },
+    "regex": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\go\\dist\\edit-regex.exe",
+     "bytes": 4166144,
+     "sha256": "0d891926718d5118e2ffb96aa9325256517fde460c7c5591fc3c492d411d7584"
+    },
+    "glob": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\go\\dist\\edit-glob.exe",
+     "bytes": 4166144,
+     "sha256": "d7e487dc60e380891988d4c72b08a73b2cf42f36817044b70495c689cc350e42"
+    }
+   },
+   "blood": {
+    "read": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\blood\\dist\\editblood-read.exe",
+     "bytes": 1527296,
+     "sha256": "a2d2778a49274ab4b9ac2315526545432eb29cdd88b5cffa1a25ed509d2d0496"
+    },
+    "write": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\blood\\dist\\editblood-write.exe",
+     "bytes": 1527296,
+     "sha256": "0fbaa7a9021186a2580c132e374f312af06b2be13a6148e7ef7b6eb88bc90bc1"
+    },
+    "regex": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\blood\\dist\\editblood-regex.exe",
+     "bytes": 1527296,
+     "sha256": "9fff49016c78b5aed15b090c031b9f1525386be6626e8774713506ba37b0f096"
+    },
+    "glob": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\blood\\dist\\editblood-glob.exe",
+     "bytes": 1528320,
+     "sha256": "a8d2a474c5c55d0d91f3730a5bcf5dc113ae5bf7d7b3ba484dd54159c205603a"
+    }
+   },
+   "python": {
+    "read": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\python\\edit-read.py",
+     "bytes": 250,
+     "sha256": "1491e518121378d4ce4c8bf1034deb12d2d7e15be9cab4b2c91f95773318628b"
+    },
+    "write": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\python\\edit-write.py",
+     "bytes": 251,
+     "sha256": "9e752048d2121483291add85bd0bbabe255116abe694c567be8b278aa77aecf0"
+    },
+    "regex": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\python\\edit-regex.py",
+     "bytes": 251,
+     "sha256": "582495b0ef016a0d0e854e60939cf614e58d47be6542b8e78cde4b589d49b4bf"
+    },
+    "glob": {
+     "path": "Q:\\PROJECTS\\PERSONAL\\public\\forgers\\python\\edit-glob.py",
+     "bytes": 250,
+     "sha256": "732f9d2b61e3b2651a535dd61926bcfd459e8f2026aebd69072ee1de8e8def9f"
+    }
+   }
+  },
+  "missing_engines": {},
+  "git": {
+   "head": "dbbf88913353c66caeb9e18385f97292b38bb83f",
+   "dirty_file_count": 54
+  }
+ }
+}

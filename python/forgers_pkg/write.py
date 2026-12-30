@@ -10,9 +10,7 @@ def write_atomic(path, text, backup=True, sync=True, enc="utf-8", orig_bytes=Non
             raise OpError(f"{path}: dangling symlink (refusing to write)")
         target = os.path.realpath(path)
     else:
-        # No final-component link to resolve: an absolute logical path
-        # names the same file through any symlinked parent directory,
-        # and temp+rename/backup beside it land in the same place.
+
         target = os.path.abspath(path)
     data = encode_text(text, enc)
     assert not data.startswith(BOM), "refusing to emit a BOM"
@@ -26,8 +24,7 @@ def write_atomic(path, text, backup=True, sync=True, enc="utf-8", orig_bytes=Non
         st_nlink = 1
         existed = False
     if backup and existed:
-        # orig_bytes: caller already holds the target's current bytes
-        # (batch/standalone state), so the backup needs no re-read.
+
         if orig_bytes is None:
             with open(target, "rb") as fh:
                 orig_bytes = fh.read()
@@ -59,7 +56,6 @@ def write_atomic(path, text, backup=True, sync=True, enc="utf-8", orig_bytes=Non
             pass
         raise
 
-
 def apply_replace(text, old, new, count_spec, nl):
     if old == "":
         raise OpError("replace: old must not be empty")
@@ -71,7 +67,6 @@ def apply_replace(text, old, new, count_spec, nl):
         want = "any" if kind == "any" else (f">={n}" if kind == "min" else str(n))
         raise OpError(f"count guard failed (expected {want}, found {found})")
     return text.replace(old, new), found
-
 
 def apply_json_set(text, key, value, type_name):
     import json
@@ -130,7 +125,6 @@ def apply_json_set(text, key, value, type_name):
     out = json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
     return to_file_nl(out, nl)
 
-
 def core_run(op):
     import subprocess
 
@@ -179,7 +173,6 @@ def core_run(op):
         raise OpError(f"exit {r.returncode}: {out.strip()}")
     return out if out.strip() else "exit 0 (no output)"
 
-
 def op_hash_prefix(op):
     for k in ("hash", "expect_hash", "expected_hash", "hash_prefix"):
         v = op.get(k)
@@ -187,14 +180,12 @@ def op_hash_prefix(op):
             return str(v)
     return None
 
-
 def op_path(op):
     for k in ("path", "file"):
         v = op.get(k)
         if v is not None and str(v) != "":
             return str(v)
     return None
-
 
 def state_for(path, cache):
     key = os.path.abspath(path)
@@ -233,7 +224,6 @@ def state_for(path, cache):
     cache[key] = st
     return st
 
-
 def check_op_hash(state, op):
     prefix = op_hash_prefix(op)
     if not prefix:
@@ -252,7 +242,6 @@ def check_op_hash(state, op):
             f"actual {candidates[0][:12]})"
         )
 
-
 def _op_text(op):
     if "text" in op and op["text"] is not None:
         t = op["text"]
@@ -269,7 +258,6 @@ def _op_text(op):
         raise OpError("text must be a string")
     return t
 
-
 def _split_lines_keep(text):
     lines = []
     i = 0
@@ -282,14 +270,12 @@ def _split_lines_keep(text):
         i = j + 1
     return lines
 
-
 def _line_parts(line):
     if line.endswith("\r\n"):
         return line[:-2], "\r\n"
     if line.endswith("\n"):
         return line[:-1], "\n"
     return line, ""
-
 
 def _toml_split_dotted(s):
     parts = []
@@ -325,7 +311,6 @@ def _toml_split_dotted(s):
     parts.append("".join(cur).strip())
     return parts
 
-
 def _toml_unquote(seg):
     seg = seg.strip()
     if len(seg) >= 2 and seg[0] == '"' and seg[-1] == '"':
@@ -339,10 +324,8 @@ def _toml_unquote(seg):
         return seg[1:-1]
     return seg
 
-
 def _toml_segments(s):
     return [_toml_unquote(p) for p in _toml_split_dotted(str(s))]
-
 
 def _toml_render_key(seg):
     import re
@@ -353,10 +336,8 @@ def _toml_render_key(seg):
 
     return json.dumps(str(seg), ensure_ascii=False)
 
-
 def _toml_render_section(segs):
     return ".".join(_toml_render_key(s) for s in segs)
-
 
 def _toml_serialize(val):
     if val is None:
@@ -377,7 +358,6 @@ def _toml_serialize(val):
         inner = ", ".join(f"{_toml_render_key(k)} = {_toml_serialize(v)}" for k, v in val.items())
         return "{" + inner + "}"
     raise OpError(f"toml-set: unsupported value type {type(val).__name__}")
-
 
 def _toml_parse_key_at(core, pos):
     import json
@@ -426,7 +406,6 @@ def _toml_parse_key_at(core, pos):
         break
     return segs, pos
 
-
 def _toml_value_end(core, start):
     i = start
     n = len(core)
@@ -455,7 +434,6 @@ def _toml_value_end(core, start):
     while end > start and core[end - 1] in " \t":
         end -= 1
     return end
-
 
 def apply_toml_set(text, key, value, type_name):
     import re
@@ -552,7 +530,6 @@ def apply_toml_set(text, key, value, type_name):
     lines.insert(boundary, insert_line + nl)
     return "".join(lines)
 
-
 def _env_serialize(val):
     if isinstance(val, bool):
         s = "true" if val else "false"
@@ -571,7 +548,6 @@ def _env_serialize(val):
     if any(ch.isspace() for ch in s) or "#" in s or '"' in s:
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return s
-
 
 def _env_value_end(core, start):
     rest = core[start:]
@@ -597,7 +573,6 @@ def _env_value_end(core, start):
             return end
         i += 1
     return len(core)
-
 
 def apply_env_set(text, key, value, type_name):
     import re
@@ -628,9 +603,8 @@ def apply_env_set(text, key, value, type_name):
         prefix += nl
     return prefix + f"{key_str}={serialized}{nl}"
 
-
 def apply_op_to_state(state, op, cache=None, actions=None):
-    """Apply one write op in memory. Returns replacement count or None."""
+
     kind = op.get("op") or op.get("kind")
     if kind == "set":
         kind = "json-set"
@@ -808,7 +782,6 @@ def apply_op_to_state(state, op, cache=None, actions=None):
         encode_text(state["current"], "latin-1")
     return found
 
-
 def normalize_op(op):
     op = dict(op)
     p = op_path(op)
@@ -819,9 +792,8 @@ def normalize_op(op):
         op["expect_hash"] = h
     return op
 
-
 def _execute_events(actions):
-    """Run delete/rename filesystem effects in recorded op order."""
+
     for ev in actions:
         if ev["type"] == "delete":
             p = ev["path"]
@@ -852,7 +824,6 @@ def _execute_events(actions):
                 )
             os.replace(src, dst)
 
-
 def core_file_op(op):
     op = normalize_op(op)
     kind = "json-set" if op.get("op") == "set" else op.get("op")
@@ -873,7 +844,6 @@ def core_file_op(op):
     with _PathLocks(lock_paths):
         return _core_file_op_locked(op, kind, path)
 
-
 def _core_file_op_locked(op, kind, path):
     cache = {}
     state = state_for(path, cache)
@@ -889,7 +859,7 @@ def _core_file_op_locked(op, kind, path):
         if dest:
             _serve_cache_drop(str(dest))
         return f"renamed {path} -> {dest}"
-    # backup/sync defaults: absent means true (see apply_op_to_state)
+
     found = apply_op_to_state(state, op)
     write_atomic(path, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     _serve_cache_drop(path)
@@ -903,7 +873,6 @@ def _core_file_op_locked(op, kind, path):
         return f"{found} replacement(s) in {path}"
     return f"set {op.get('key')} in {path}"
 
-
 def op_files(op):
     files = op.get("files")
     if files is None:
@@ -916,13 +885,11 @@ def op_files(op):
         files = [files]
     return list(files)
 
-
 _SERVE_READ_CACHE = {}
 _SERVE_FILE_CACHE = {}
 _SERVE_FILE_MAX_BYTES = 48 * 1024 * 1024
 _SERVE_FILE_MAX_TOTAL = 96 * 1024 * 1024
 _SERVE_READ_LOCK = None
-
 
 def _serve_read_lock():
     global _SERVE_READ_LOCK
@@ -932,7 +899,6 @@ def _serve_read_lock():
         _SERVE_READ_LOCK = threading.Lock()
     return _SERVE_READ_LOCK
 
-
 def _serve_cache_drop(path):
     ap = os.path.abspath(path)
     lock = _serve_read_lock()
@@ -941,9 +907,7 @@ def _serve_cache_drop(path):
             del _SERVE_READ_CACHE[k]
         _SERVE_FILE_CACHE.pop(ap, None)
 
-
 _NO_NL_MARKER = "\\ No newline at end of file"
-
 
 def _fmt_range(start, stop):
     beginning = start + 1
@@ -954,21 +918,16 @@ def _fmt_range(start, stop):
         beginning -= 1
     return f"{beginning},{length}"
 
-
 def _diff_content(prefix, content, full):
     if not full and len(content) > 200:
         content = content[:200] + f"...[+{len(content) - 200} chars]"
     return prefix + content
-
 
 def unified_diff(path, old, new, full=False):
     if old == new:
         return ""
     import difflib
 
-    # Every diff line is terminated with the file's dominant newline (LF for
-    # new files) so CRLF diffs stay git-apply clean. Lines carry a trailing
-    # -newline flag so a missing final newline yields git's marker line.
     nl = dominant_nl(old) if old else "\n"
     old_lines = old.splitlines()
     new_lines = new.splitlines()
@@ -977,12 +936,6 @@ def unified_diff(path, old, new, full=False):
     n_old = len(old_lines)
     n_new = len(new_lines)
 
-    # Trim the common line prefix/suffix before matching on large inputs.
-    # Without this a one-line edit in a 200k-line file feeds every identical
-    # line through SequenceMatcher (chain_b dominates; ~390ms). Three context
-    # lines stay inside the matched window so grouped opcodes keep the same
-    # hunks. Small inputs keep the untrimmed difflib path so their alignment
-    # stays byte-identical on repeated lines.
     lo = 0
     suf = 0
     hi_o = n_old
@@ -1072,12 +1025,10 @@ def unified_diff(path, old, new, full=False):
         line + ("\n" if idx in lf_terminated else nl) for idx, line in enumerate(out)
     )
 
-
 def _join_diff(out, nl, lf_terminated):
     return "".join(
         line + ("\n" if idx in lf_terminated else nl) for idx, line in enumerate(out)
     )
-
 
 def _deletion_diff(path, text, full=False):
     nl = dominant_nl(text) if text else "\n"
@@ -1094,7 +1045,6 @@ def _deletion_diff(path, text, full=False):
         out.append(_NO_NL_MARKER)
     return _join_diff(out, nl, lf_terminated)
 
-
 def _creation_diff(path, text, full=False):
     nl = dominant_nl(text) if text else "\n"
     lines = text.splitlines()
@@ -1109,7 +1059,6 @@ def _creation_diff(path, text, full=False):
         lf_terminated.add(len(out) - 1)
         out.append(_NO_NL_MARKER)
     return _join_diff(out, nl, lf_terminated)
-
 
 def op_batch(args):
     import json
@@ -1166,11 +1115,9 @@ def op_batch(args):
     with _PathLocks(lock_paths):
         return _batch_apply(ops, args, mode, dry_run, full_diff, diff_enabled)
 
-
 def _batch_apply(ops, args, mode, dry_run, full_diff, diff_enabled):
     import json
 
-    # validate EVERY op in memory first; write nothing on any failure
     cache = {}
     order = []
     seen_abs = set()
@@ -1189,9 +1136,9 @@ def _batch_apply(ops, args, mode, dry_run, full_diff, diff_enabled):
             path = getattr(args, "file", None)
         if path is None:
             return fail(f"batch {label} failed: missing path/file; nothing written")
-        if getattr(args, "no_backup", False) and "backup" not in op:
+        if getattr(args, "no_backup", False):
             op["backup"] = False
-        if getattr(args, "no_fsync", False) and "sync" not in op:
+        if getattr(args, "no_fsync", False):
             op["sync"] = False
         if getattr(args, "hash_prefix", None) and not op_hash_prefix(op):
             op["hash"] = args.hash_prefix
@@ -1263,8 +1210,7 @@ def _batch_apply(ops, args, mode, dry_run, full_diff, diff_enabled):
                     if st.get("renamed_from") and st["current"] == st.get("rename_snapshot"):
                         continue
                     if st["current"] != st["original_text"] or not st["existed"]:
-                        # A destination created by rename in this batch did
-                        # not exist before it: no backup, like a new file.
+
                         dest_backup = st["backup"] and not (
                             st.get("renamed_from") and not st.get("revived")
                         )
@@ -1307,7 +1253,6 @@ def _batch_apply(ops, args, mode, dry_run, full_diff, diff_enabled):
     _write_stdout("".join(diffs))
     return 0
 
-
 def _source_text(args):
     if getattr(args, "text", None) is not None:
         return args.text
@@ -1316,7 +1261,6 @@ def _source_text(args):
     if getattr(args, "from_file", None):
         return frag_text(args.from_file)
     return None
-
 
 def _standalone_write_op(args, kind, text):
     op = {
@@ -1332,7 +1276,6 @@ def _standalone_write_op(args, kind, text):
     found = apply_op_to_state(state, op)
     return state, found
 
-
 def op_write(args):
     text = _source_text(args)
     if text is None:
@@ -1344,9 +1287,8 @@ def op_write(args):
     except OpError as e:
         return fail(f"{e}; file untouched")
     _bom_note = "no BOM" if state.get("enc", "utf-8") == "utf-8" else "with BOM"
-    print(f"{args.file}: written ({len(encode_text(state['current'], state.get('enc', 'utf-8')))} bytes, {_bom_note})")
+    _write_stdout(f"{args.file}: written ({len(encode_text(state['current'], state.get('enc', 'utf-8')))} bytes, {_bom_note})\n")
     return 0
-
 
 def op_append(args):
     text = _source_text(args)
@@ -1358,9 +1300,8 @@ def op_append(args):
             write_atomic(args.file, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(f"{args.file}: appended {len(text.encode(ENC))} bytes")
+    _write_stdout(f"{args.file}: appended {len(text.encode(ENC))} bytes\n")
     return 0
-
 
 def op_replace(args):
     old = getattr(args, "old", None)
@@ -1393,14 +1334,13 @@ def op_replace(args):
             state = state_for(args.file, cache)
             found = apply_op_to_state(state, op)
             if dry:
-                print(f"{args.file}: dry-run OK, {found} replacement(s) would apply")
+                _write_stdout(f"{args.file}: dry-run OK, {found} replacement(s) would apply\n")
                 return 0
             write_atomic(args.file, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(f"{args.file}: {found} replacement(s) applied")
+    _write_stdout(f"{args.file}: {found} replacement(s) applied\n")
     return 0
-
 
 def op_regex(args):
     pattern = getattr(args, "pattern", None)
@@ -1434,9 +1374,8 @@ def op_regex(args):
             write_atomic(args.file, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(f"{args.file}: {found} replacement(s) applied")
+    _write_stdout(f"{args.file}: {found} replacement(s) applied\n")
     return 0
-
 
 def op_json_set(args):
     op = {
@@ -1456,14 +1395,13 @@ def op_json_set(args):
             state = state_for(args.file, cache)
             apply_op_to_state(state, op)
             if dry:
-                print(f"{args.file}: dry-run OK, would set {args.key}")
+                _write_stdout(f"{args.file}: dry-run OK, would set {args.key}\n")
                 return 0
             write_atomic(args.file, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(f"{args.file}: set {args.key}")
+    _write_stdout(f"{args.file}: set {args.key}\n")
     return 0
-
 
 def _op_typed_set(args, kind):
     op = {
@@ -1483,22 +1421,19 @@ def _op_typed_set(args, kind):
             state = state_for(args.file, cache)
             apply_op_to_state(state, op)
             if dry:
-                print(f"{args.file}: dry-run OK, would set {args.key}")
+                _write_stdout(f"{args.file}: dry-run OK, would set {args.key}\n")
                 return 0
             write_atomic(args.file, state["current"], backup=state["backup"], sync=state["sync"], enc=state.get("enc", "utf-8"), orig_bytes=state.get("original_raw"))
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(f"{args.file}: set {args.key}")
+    _write_stdout(f"{args.file}: set {args.key}\n")
     return 0
-
 
 def op_toml_set(args):
     return _op_typed_set(args, "toml-set")
 
-
 def op_env_set(args):
     return _op_typed_set(args, "env-set")
-
 
 def op_delete(args):
     op = {
@@ -1511,9 +1446,8 @@ def op_delete(args):
         out = core_file_op(op)
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(out)
+    _write_stdout(out + "\n")
     return 0
-
 
 def op_rename(args):
     src = getattr(args, "from_path", None) or getattr(args, "file", None)
@@ -1527,9 +1461,8 @@ def op_rename(args):
         out = core_file_op(op)
     except OpError as e:
         return fail(f"{e}; file untouched")
-    print(out)
+    _write_stdout(out + "\n")
     return 0
-
 
 def op_strip_bom(args):
     for path in args.files:
@@ -1539,9 +1472,7 @@ def op_strip_bom(args):
             if has_bom(raw):
                 text, _enc = decode_strict(raw, path)
                 write_atomic(path, text, backup=False, enc="utf-8")
-                print(f"{path}: BOM stripped")
+                _write_stdout(f"{path}: BOM stripped\n")
             else:
-                print(f"{path}: no BOM")
+                _write_stdout(f"{path}: no BOM\n")
     return 0
-
-

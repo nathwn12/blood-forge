@@ -72,6 +72,13 @@ DROPPED_CROSS = {
 DROPPED_REASON = ("serve/exec belonged to the one-binary dispatch; dropped "
                   "from Rust home per sequential-homes plan (SPEC sec.8 is "
                   "not a per-tool contract)")
+# Rust xfails fixed in rust/src/write.rs (T1); markers removed, XPASS proved first.
+FIXED_RUST_XFAIL = {
+    "jsonset_bad_type_rc2_unchanged",
+    "tomlset_missing_file_refused",
+    "envset_missing_file_refused",
+    "envset_existing_preserves_export_and_comment",
+}
 
 OWN_CMDS = {
     "read": ["read", "check", "hash"],
@@ -141,6 +148,8 @@ def build_case_list():
     """(ability, tool, name, fn, heavy, xfail) tuples for the Rust home."""
     out = []
     for ability, name, fn, heavy, xfail in RE.CASES:
+        if "rust" in xfail and name in FIXED_RUST_XFAIL:
+            xfail = {k: v for k, v in xfail.items() if k != "rust"}
         if ability in TOOL_OF_ABILITY:
             out.append((ability, ability, name, fn, heavy, xfail))
         elif ability == "cross":

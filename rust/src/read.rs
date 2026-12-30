@@ -3,7 +3,6 @@ use serde_json::{Value};
 
 use crate::common::*;
 
-// ---------------- check / read / hash cores ----------------
 pub(crate) fn core_check(files: &[String]) -> (String, i64) {
     let mut lines: Vec<String> = Vec::new();
     let mut bad: i64 = 0;
@@ -88,7 +87,6 @@ pub(crate) enum WindowSpec {
     Whole,
 }
 
-// Mirrors read_from_raw window precedence: lines > head > tail > whole.
 pub(crate) fn parse_window(lines: Option<&str>, head: Option<i64>, tail: Option<i64>) -> Res<WindowSpec> {
     if let Some(spec) = lines {
         let (a, b) = match spec.split_once('-') {
@@ -158,8 +156,6 @@ pub(crate) fn decode_line(raw: &[u8], strip_bom: bool) -> Result<String, ()> {
     }
 }
 
-// Collect decoded (unelided) lines in [start, end]; stop after end.
-// Err(()) on any decode failure so the caller can fall back whole-file.
 pub(crate) fn collect_window_forward<R: BufRead>(
     reader: &mut R,
     start: i64,
@@ -182,8 +178,6 @@ pub(crate) fn collect_window_forward<R: BufRead>(
             let text = decode_line(&buf, strip_bom_first && lineno == 1)?;
             out.push(text);
         } else {
-            // Validate-only for skipped lines: allocation-free, but any
-            // invalid line up to the window end still falls back whole-file.
             let bytes = buf.strip_suffix(b"\n").unwrap_or(&buf);
             let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
             let bytes = if strip_bom_first && lineno == 1 {
@@ -235,7 +229,6 @@ pub(crate) fn find_newline_from(bytes: &[u8], from: usize) -> Option<usize> {
     bytes[i..].iter().position(|&b| b == b'\n').map(|p| i + p)
 }
 
-// Byte offset just past the count-th newline at/after `from` (len if fewer).
 pub(crate) fn byte_offset_after_nlines(bytes: &[u8], from: usize, count: usize) -> usize {
     if count == 0 {
         return from;
@@ -275,7 +268,6 @@ pub(crate) fn count_lines_bytes(bytes: &[u8]) -> usize {
     n
 }
 
-// Start offset of the last n lines within `bytes` (slice-relative).
 pub(crate) fn tail_start_offset_slice(bytes: &[u8], n: i64) -> usize {
     if n <= 0 || bytes.is_empty() {
         return 0;
@@ -365,9 +357,6 @@ pub(crate) fn streaming_read(
             if len == 0 {
                 return StreamRead::Done(Ok(String::new()));
             }
-            // Backward 64KB segment scan for the newline ending the
-            // (total - t)-th line; a trailing final newline does not
-            // start a new line.
             let start_off = match tail_start_offset_file(&mut file, len, t) {
                 Ok(v) => v,
                 Err(_) => return StreamRead::Fallback,
@@ -424,9 +413,6 @@ pub(crate) fn tail_start_offset_file(file: &mut std::fs::File, len: u64, t: i64)
     Ok(0)
 }
 
-// Windowed extraction from already-read bytes (serve cache-miss path:
-// the caller still needs whole-file sha256, but decoding stays
-// proportional to the window on the UTF-8 tier).
 pub(crate) fn read_from_raw_windowed(
     raw: &[u8],
     path: &str,

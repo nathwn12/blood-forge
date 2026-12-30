@@ -1,17 +1,14 @@
 import os
 import sys
 from forgers_pkg import common as _common
-from forgers_pkg.common import (BOM, OpError, WRITE_OPS, _CliError, _clean_decode_msg, decode_clean, decode_strict, fail, frag_text, sha256_hex)
+from forgers_pkg.common import (BOM, OpError, WRITE_OPS, _CliError, _clean_decode_msg, _write_stderr, _write_stdout, configure_streams, decode_clean, decode_strict, fail, frag_text, sha256_hex)
 from forgers_pkg.glob import (core_glob, op_glob)
 from forgers_pkg.read import (_elide_line, core_check, core_hash, core_read, op_check, op_hash, op_read)
 from forgers_pkg.regex import (core_grep, op_grep)
 from forgers_pkg.write import (_SERVE_FILE_CACHE, _SERVE_FILE_MAX_BYTES, _SERVE_FILE_MAX_TOTAL, _SERVE_READ_CACHE, _serve_read_lock, apply_op_to_state, core_file_op, core_run, normalize_op, op_append, op_batch, op_delete, op_env_set, op_files, op_json_set, op_path, op_regex, op_rename, op_replace, op_strip_bom, op_toml_set, op_write, state_for, unified_diff)
 
 def _serve_read_window(p, head, tail, lines, mtime_ns, size):
-    """Windowed serve read over a per-file cache of decoded lines. The file
-    is read, hashed and split once per (mtime_ns, size); later windows in the
-    same serve session only slice the cached line list. Returns None when
-    the file is too large to cache (caller falls back to a whole read)."""
+
     if size > _SERVE_FILE_MAX_BYTES:
         return None
     ap = os.path.abspath(p)
@@ -57,7 +54,6 @@ def _serve_read_window(p, head, tail, lines, mtime_ns, size):
     out = "\n".join(_elide_line(line) for line in ls) + ("\n" if ls else "")
     meta = {"sha256": ent["sha256"], "raw_len": ent["size"], "line_count": ent["line_count"]}
     return out, meta
-
 
 def _serve_read(op):
     p = op_path(op)
@@ -109,7 +105,6 @@ def _serve_read(op):
         while len(_SERVE_READ_CACHE) > 64:
             _SERVE_READ_CACHE.pop(next(iter(_SERVE_READ_CACHE)))
     return out
-
 
 def execute_op(op, _serve=False):
     kind = op.get("op") or op.get("kind")
@@ -175,7 +170,6 @@ def execute_op(op, _serve=False):
         return core_run(op)
     raise OpError(f"unknown op {kind!r}")
 
-
 def load_ops(source):
     import json
 
@@ -195,7 +189,6 @@ def load_ops(source):
         return ops
     return [json.loads(l) for l in t.splitlines() if l.strip()]
 
-
 def _run_one(i_op):
     import time
 
@@ -208,7 +201,6 @@ def _run_one(i_op):
         if isinstance(e, UnicodeDecodeError):
             return (i, op.get("op", "?"), False, f"OpError: {_clean_decode_msg(e)}", round((time.perf_counter() - t0) * 1000))
         return (i, op.get("op", "?"), False, f"{type(e).__name__}: {e}", round((time.perf_counter() - t0) * 1000))
-
 
 def op_exec(args):
     try:
@@ -236,7 +228,7 @@ def op_exec(args):
                 continue
             r = _run_one((i, op))
             results[i] = r
-            print(f"[{i}] {r[1]} {'OK' if r[2] else 'FAIL'} {r[4]}ms", flush=True)
+            _write_stdout(f"[{i}] {r[1]} {'OK' if r[2] else 'FAIL'} {r[4]}ms\n")
             if r[2]:
                 ok_count += 1
             elif not args.continue_on_error:
@@ -249,15 +241,14 @@ def op_exec(args):
             for fut in as_completed(futs):
                 r = fut.result()
                 results[r[0]] = r
-                print(f"[{r[0]}] {r[1]} {'OK' if r[2] else 'FAIL'} {r[4]}ms", flush=True)
+                _write_stdout(f"[{r[0]}] {r[1]} {'OK' if r[2] else 'FAIL'} {r[4]}ms\n")
                 if r[2]:
                     ok_count += 1
     for r in results:
         if r and not r[2]:
-            print(f"  op{r[0]} {r[1]}: {r[3][:400]}")
-    print(f"exec: {ok_count}/{len(ops)} ok mode={args.mode}")
+            _write_stdout(f"  op{r[0]} {r[1]}: {r[3][:400]}\n")
+    _write_stdout(f"exec: {ok_count}/{len(ops)} ok mode={args.mode}\n")
     return 0 if ok_count == len(ops) else 1
-
 
 def op_serve(args):
     import json
@@ -269,8 +260,7 @@ def op_serve(args):
 
     def emit(obj):
         with lock:
-            sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            _write_stdout(json.dumps(obj, ensure_ascii=False) + "\n")
 
     def handle(req):
         t0 = time.perf_counter()
@@ -319,16 +309,12 @@ def op_serve(args):
         pool.shutdown(wait=True)
     return 0
 
-
 class _NS:
-    """Attribute bag with the fields the op_* functions read (argparse-shaped)."""
 
     def __init__(self, **kw):
         self.__dict__.update(kw)
 
-
 _VALUE_ALIASES = {"hash": "hash_prefix", "expect_hash": "hash_prefix", "max_matches": "max"}
-
 
 def _is_known_flag_token(t, value_flags, bool_flags):
     if t in ("-h", "--help") or t in bool_flags or t in value_flags:
@@ -337,21 +323,8 @@ def _is_known_flag_token(t, value_flags, bool_flags):
         return True
     return any(t.startswith(b + "=") for b in bool_flags if b.startswith("--"))
 
-
 def _split_flags(tokens, value_flags, bool_flags, literal_slots=0, max_pos=None):
-    """Parse simple argv into (positionals, opts); None means 'use argparse'.
 
-    Flag-collision rules (SPEC v6.1): the first standalone '--' ends flag
-    parsing and every later token is a positional verbatim. For fixed-arity
-    commands (literal_slots = positional arity), an unknown dash token is
-    consumed as the next positional literal while a literal slot is
-    unfilled; known flags (exact names, --name=value forms, known short
-    flags) still parse as flags anywhere. Once the slots are filled, an
-    unknown dash token is a strict-tail error (_CliError, rc 2). Variadic
-    commands pass literal_slots=0 (grep passes 1 for PATTERN only), so
-    unknown dash tokens refuse rc 2 until '--'. Single '-' is a positional.
-    -h/--help and missing-value forms return None so argparse decides.
-    """
     pos, opts = [], {}
 
     def _append_pos(tok):
@@ -406,7 +379,6 @@ def _split_flags(tokens, value_flags, bool_flags, literal_slots=0, max_pos=None)
         i += 1
     return pos, opts
 
-
 def _fast_replace(rest):
     res = _split_flags(
         rest,
@@ -426,7 +398,6 @@ def _fast_replace(rest):
         no_backup=bool(opts.get("no_backup", False)), no_fsync=bool(opts.get("no_fsync", False)),
         hash_prefix=opts.get("hash_prefix"),
     )
-
 
 def _fast_set(rest):
     res = _split_flags(
@@ -450,7 +421,6 @@ def _fast_set(rest):
         hash_prefix=opts.get("hash_prefix"),
     )
 
-
 def _fast_read(rest):
     res = _split_flags(rest, {"--head", "--tail", "--lines"}, {"--full"}, literal_slots=1, max_pos=1)
     if res is None:
@@ -468,7 +438,6 @@ def _fast_read(rest):
         return None
     return op_read, _NS(file=pos[0], head=head, tail=tail, lines=opts.get("lines"), full=bool(opts.get("full", False)))
 
-
 def _fast_grep(rest):
     res = _split_flags(rest, {"--max", "--max-matches", "--glob"}, {"--ignore-case", "--case-insensitive", "-i", "--full"}, literal_slots=1)
     if res is None:
@@ -483,7 +452,6 @@ def _fast_grep(rest):
     ignore = bool(opts.get("ignore_case") or opts.get("case_insensitive"))
     return op_grep, _NS(pattern=pos[0], files=pos[1:], ignore_case=ignore, max=maxv, full=bool(opts.get("full", False)), glob=opts.get("glob"))
 
-
 def _fast_glob(rest):
     res = _split_flags(rest, {"--root"}, set(), literal_slots=0)
     if res is None:
@@ -492,7 +460,6 @@ def _fast_glob(rest):
     if not pos:
         return None
     return op_glob, _NS(patterns=pos, root=opts.get("root", "."))
-
 
 def _fast_regex(rest):
     res = _split_flags(
@@ -520,7 +487,6 @@ def _fast_regex(rest):
         hash_prefix=opts.get("hash_prefix"),
     )
 
-
 def _fast_files(rest, fn):
     res = _split_flags(rest, set(), set())
     if res is None:
@@ -529,7 +495,6 @@ def _fast_files(rest, fn):
     if not pos:
         return None
     return fn, _NS(files=pos)
-
 
 def _fast_batch(rest):
     res = _split_flags(
@@ -554,7 +519,6 @@ def _fast_batch(rest):
         full=bool(opts.get("full", False)),
     )
 
-
 def _fast_typed_set(rest, fn):
     res = _split_flags(
         rest,
@@ -577,7 +541,6 @@ def _fast_typed_set(rest, fn):
         hash_prefix=opts.get("hash_prefix"),
     )
 
-
 def _fast_delete(rest):
     res = _split_flags(rest, {"--hash", "--hash-prefix", "--expect-hash"}, {"--no-backup", "--no-fsync"}, literal_slots=1, max_pos=1)
     if res is None:
@@ -590,7 +553,6 @@ def _fast_delete(rest):
         no_fsync=bool(opts.get("no_fsync", False)), hash_prefix=opts.get("hash_prefix"),
     )
 
-
 def _fast_rename(rest):
     res = _split_flags(rest, {"--hash", "--hash-prefix", "--expect-hash"}, set(), literal_slots=2, max_pos=2)
     if res is None:
@@ -599,7 +561,6 @@ def _fast_rename(rest):
     if len(pos) != 2:
         return None
     return op_rename, _NS(from_path=pos[0], to_path=pos[1], hash_prefix=opts.get("hash_prefix"))
-
 
 def _fast_write_like(rest, fn):
     res = _split_flags(
@@ -620,7 +581,6 @@ def _fast_write_like(rest, fn):
         hash_prefix=opts.get("hash_prefix"),
     )
 
-
 def _fast_strip_bom(rest):
     res = _split_flags(rest, set(), set(), literal_slots=None, max_pos=None)
     if res is None:
@@ -630,9 +590,8 @@ def _fast_strip_bom(rest):
         return None
     return op_strip_bom, _NS(files=pos)
 
-
 def _fast_dispatch(argv):
-    """Return (fn, namespace) for simple argv forms, else None (argparse)."""
+
     if not argv:
         return None
     cmd, rest = argv[0], argv[1:]
@@ -672,14 +631,12 @@ def _fast_dispatch(argv):
         return op_serve, _NS()
     return None
 
-
 TOOL_SPECS = {
     "read": ("editpy-read", ("read", "check", "hash")),
     "write": ("editpy-write", ("strip-bom", "write", "append", "replace", "json-set", "batch", "toml-set", "env-set", "delete", "rename")),
     "regex": ("editpy-regex", ("grep", "regex")),
     "glob": ("editpy-glob", ("glob",)),
 }
-
 
 def _usage_for(tool):
     prog, cmds = TOOL_SPECS[tool]
@@ -688,53 +645,39 @@ def _usage_for(tool):
         s += f"  {c}\n"
     return s
 
-
 def main_for(tool, argv=None):
     spec = TOOL_SPECS.get(tool)
     if spec is None:
         return 2
     prog, cmds = spec
     _common.PROG = prog
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    configure_streams()
     rest = list(sys.argv[1:] if argv is None else argv)
     if not rest:
-        sys.stderr.write(_usage_for(tool))
+        _write_stderr(_usage_for(tool))
         return 2
     sub = rest[0]
     if sub in ("-h", "--help"):
-        sys.stdout.write(_usage_for(tool))
+        _write_stdout(_usage_for(tool))
         return 0
     allowed = sub in cmds or (sub == "set" and tool == "write")
     if not allowed:
         choices = ", ".join(f"'{c}'" for c in cmds)
-        print(f"{prog}: error: argument op: invalid choice: '{sub}' (choose from {choices})", file=sys.stderr)
+        _write_stderr(f"{prog}: error: argument op: invalid choice: '{sub}' (choose from {choices})\n")
         return 2
     return main(rest)
-
 
 def main(argv=None):
     tokens = list(sys.argv[1:] if argv is None else argv)
     try:
         fast = _fast_dispatch(tokens)
     except _CliError as e:
-        for stream in (sys.stdout, sys.stderr):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+        configure_streams()
         return fail(str(e))
     if fast is None:
         return _main_argparse(tokens)
     fn, args = fast
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    configure_streams()
     try:
         return fn(args)
     except FileNotFoundError as e:
@@ -752,27 +695,20 @@ def main(argv=None):
             return fail(f"JSON parse error, file untouched: {e}")
         raise
 
-
 def _add_hash_flags(p):
     p.add_argument("--hash", dest="hash_prefix", default=None, help="sha256 prefix guard")
     p.add_argument("--hash-prefix", dest="hash_prefix", default=None)
     p.add_argument("--expect-hash", dest="hash_prefix", default=None)
-
 
 def _add_write_flags(p):
     p.add_argument("--no-backup", action="store_true")
     p.add_argument("--no-fsync", action="store_true")
     _add_hash_flags(p)
 
-
 def _main_argparse(argv=None):
     import argparse
 
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    configure_streams()
     p = argparse.ArgumentParser(prog=_common.PROG, description="BOM-proof atomic editor (gauntlet SPEC).")
     sub = p.add_subparsers(dest="op", required=True)
 
@@ -922,4 +858,3 @@ def _main_argparse(argv=None):
         return fail(str(e))
     except UnicodeDecodeError as e:
         return fail(_clean_decode_msg(e))
-

@@ -8,11 +8,6 @@ import (
 	"strings"
 )
 
-// ---- Glob (v6) ----
-
-// fnmatchSeg matches one path segment (or a whole string for grep --glob)
-// against a fnmatch pattern. Both inputs must already be lowercased.
-// Supports *, ?, and [...] classes with [!...] negation.
 func fnmatchSeg(pattern, name string) bool {
 	p := []rune(pattern)
 	n := []rune(name)
@@ -44,7 +39,6 @@ func fnmatchSeg(pattern, name string) bool {
 				res = rec(i+1, j+1)
 			}
 		case '[':
-			// Find closing bracket.
 			j2 := i + 1
 			neg := false
 			if j2 < len(p) && p[j2] == '!' {
@@ -59,7 +53,6 @@ func fnmatchSeg(pattern, name string) bool {
 				j2++
 			}
 			if j2 >= len(p) || j >= len(n) {
-				// Unterminated class: literal '['.
 				if j < len(n) && n[j] == '[' {
 					res = rec(i+1, j+1)
 				}
@@ -90,8 +83,6 @@ func fnmatchSeg(pattern, name string) bool {
 	return rec(0, 0)
 }
 
-// globMatchSegs matches pattern segments against target segments; a "**"
-// segment spans any number of target segments including zero.
 func globMatchSegs(psegs, tsegs []string) bool {
 	type key struct{ i, j int }
 	memo := map[key]bool{}
@@ -127,8 +118,6 @@ func globMatchSegs(psegs, tsegs []string) bool {
 
 type walkPair struct{ full, rel string }
 
-// walkFilesRel lists files under base as (full path, base-relative path with
-// forward slashes). .git directories are always skipped.
 func walkFilesRel(base string) []walkPair {
 	if strings.ToLower(filepath.Base(filepath.Clean(base))) == ".git" {
 		return nil
@@ -166,7 +155,6 @@ func isASCIILetter(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
-// coreGlob mirrors the Python core_glob.
 func coreGlob(patterns []string, root string) []string {
 	results := map[string]bool{}
 	for _, raw := range patterns {
@@ -223,8 +211,6 @@ func coreGlob(patterns []string, root string) []string {
 			if base == "" {
 				base = "/"
 			}
-			// Drive-letter bases like "S:/dir" need a trailing form WalkDir
-			// accepts; filepath handles the slash form natively.
 			slow := make([]string, len(suffix))
 			for i, s := range suffix {
 				slow[i] = strings.ToLower(s)
@@ -298,10 +284,6 @@ func coreGlob(patterns []string, root string) []string {
 	return out
 }
 
-// expandGrepPaths recurses into directory paths (files sorted, .git
-// skipped). When globPat is non-empty, walked files are kept only when the
-// file name or walked-root-relative path matches case-insensitively.
-// Explicit file arguments pass through unchanged.
 func expandGrepPaths(paths []string, globPat string) []string {
 	var out []string
 	gLower := ""

@@ -34,6 +34,54 @@ pub(crate) fn tool_spec(tool: &str) -> Option<ToolSpec> {
     }
 }
 
+pub(crate) const EXIT_CODES_LINE: &str =
+    "exit codes: 0 ok/help, 1 check-bad or grep-no-match, 2 usage/guard/io error";
+
+pub(crate) fn sub_usage(prog: &str, sub: &str) -> String {
+    let (name, spec) = match sub {
+        "read" => ("read", "FILE [--head=N|--tail=N|--lines=A-B] [--full]"),
+        "check" => ("check", "FILE..."),
+        "hash" => ("hash", "FILE..."),
+        "write" => ("write", "FILE (--text TEXT|--from SRC) [--hash=PREFIX] [--no-backup] [--no-fsync]"),
+        "append" => ("append", "FILE (--text TEXT|--from SRC) [--hash=PREFIX] [--no-backup] [--no-fsync]"),
+        "replace" => (
+            "replace",
+            "FILE OLD NEW [--count=N|>=N|any] [--old/--new/--old-file/--new-file] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]",
+        ),
+        "set" | "json-set" => (
+            "json-set",
+            "FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]",
+        ),
+        "toml-set" => (
+            "toml-set",
+            "FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]",
+        ),
+        "env-set" => (
+            "env-set",
+            "FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]",
+        ),
+        "delete" => ("delete", "FILE [--hash=PREFIX] [--no-backup]"),
+        "rename" => ("rename", "FROM TO [--hash=PREFIX] [--no-fsync]"),
+        "strip-bom" => ("strip-bom", "FILE..."),
+        "batch" => (
+            "batch",
+            "(--ops FILE|-) [FILE] [--mode=M] [--dry-run] [--no-diff] [--full] [--no-backup] [--no-fsync]",
+        ),
+        "grep" => ("grep", "PATTERN FILE... [--max=N] [--glob=G] [--ignore-case] [--full]"),
+        "regex" => (
+            "regex",
+            "FILE PATTERN REPLACEMENT [--count=N] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]",
+        ),
+        "glob" => ("glob", "PATTERN... [--root=DIR]"),
+        _ => (sub, ""),
+    };
+    if spec.is_empty() {
+        format!("usage: {prog} {name}\n{EXIT_CODES_LINE}\n")
+    } else {
+        format!("usage: {prog} {name} {spec}\n{EXIT_CODES_LINE}\n")
+    }
+}
+
 pub(crate) fn usage_for(tool: &str) -> String {
     match tool_spec(tool) {
         Some(spec) => {
@@ -41,6 +89,7 @@ pub(crate) fn usage_for(tool: &str) -> String {
             for c in spec.cmds {
                 s.push_str(&format!("  {c}\n"));
             }
+            s.push_str(&format!("\n{EXIT_CODES_LINE}\n"));
             s
         }
         None => USAGE.to_string(),
@@ -68,6 +117,10 @@ pub(crate) fn main_for(tool: &str, rest: &[String]) -> i32 {
         let choices: Vec<String> = spec.cmds.iter().map(|c| format!("'{c}'")).collect();
         eprintln!("{}: error: argument op: invalid choice: '{sub}' (choose from {})", spec.prog, choices.join(", "));
         return 2;
+    }
+    if matches!(args.first().map(|s| s.as_str()), Some("-h") | Some("--help")) {
+        print!("{}", sub_usage(spec.prog, sub));
+        return 0;
     }
     match sub {
         "replace" => cmd_replace(&args),

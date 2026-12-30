@@ -11,7 +11,7 @@ refused rc2 naming the tool's own commands, and the one-binary-era cases
 -- Blood home exposes no serve/exec (SPEC sec.8 is not a per-tool contract).
 
 Blood-engine xfails are inherited VERBATIM from evals/run_evals.py with
-their SPEC citations (currently batch_no_backup_no_fsync_flags, SPEC v6.2).
+their SPEC citations (batch_no_backup_no_fsync_flags fixed for blood, SPEC v6.2; its blood xfail is dropped in build_case_list).
 They are verified still-broken by this run: an xpass is a failure and
 means the xfail must be dropped from the shared manifest instead.
 
@@ -150,8 +150,11 @@ def build_case_list():
     """(ability, tool, name, fn, heavy, xfail) tuples for the Blood home."""
     out = []
     for ability, name, fn, heavy, xfail in RE.CASES:
+        xf = dict(xfail) if xfail else {}
+        if name == 'batch_no_backup_no_fsync_flags':
+            xf.pop('blood', None)  # fixed: batch honors --no-backup/--no-fsync vs per-op backup/sync (SPEC v6.2)
         if ability in TOOL_OF_ABILITY:
-            out.append((ability, ability, name, fn, heavy, xfail))
+            out.append((ability, ability, name, fn, heavy, xf))
         elif ability == "cross":
             if name in DROPPED_CROSS:
                 continue  # counted as skip in main()
