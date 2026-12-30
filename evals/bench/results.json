@@ -1,0 +1,827 @@
+{
+ "generated_by": "evals/bench/run_bench.py",
+ "reproduce": "python evals/bench_all.py",
+ "host": "NECESSE",
+ "os": "Windows-11-10.0.26300-SP0",
+ "python": "3.15.3",
+ "date": "2026-12-29T14:31:33+00:00",
+ "rounds": 5,
+ "quick": false,
+ "protocol": "seeded fixtures under S:\\artifacts\\wave2-bench scratch (deleted after run); fresh copy per timed run for mutating cases; warm-read before every timed run; sequential only; median ms; cold spawn measured separately",
+ "fixtures": {
+  "small.txt": {
+   "bytes": 71
+  },
+  "medium.txt": {
+   "bytes": 154991,
+   "lines": 5000
+  },
+  "huge.txt": {
+   "bytes": 12066761,
+   "lines": 200001
+  },
+  "hash10m.bin": {
+   "bytes": 10485760
+  },
+  "corpus": {
+   "files": 650,
+   "bytes": 15112551,
+   "per_file_lines": 500
+  },
+  "batch": {
+   "files": 50
+  }
+ },
+ "missing_engines": {},
+ "errors_zero": true,
+ "workloads": {
+  "read_head_small": {
+   "name": "read_head_small",
+   "size": "small 71B",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 9.865,
+     "runs_ms": [
+      13.136,
+      9.865,
+      8.065,
+      9.136,
+      11.378
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 11.669,
+     "runs_ms": [
+      17.674,
+      11.666,
+      11.669,
+      11.931,
+      11.198
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 10.753,
+     "runs_ms": [
+      14.579,
+      10.269,
+      10.45,
+      11.192,
+      10.753
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 37.628,
+     "runs_ms": [
+      38.951,
+      33.285,
+      37.628,
+      38.772,
+      33.204
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 317.575,
+     "runs_ms": [
+      349.232,
+      312.886,
+      300.896,
+      317.575,
+      319.953
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 32.682,
+     "runs_ms": [
+      32.682,
+      33.0,
+      30.524,
+      30.503,
+      39.091
+     ],
+     "errors": []
+    }
+   }
+  },
+  "read_mid_medium": {
+   "name": "read_mid_medium",
+   "size": "medium 154991B 5000 lines",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 9.366,
+     "runs_ms": [
+      9.147,
+      9.498,
+      8.596,
+      9.468,
+      9.366
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 13.243,
+     "runs_ms": [
+      13.017,
+      14.094,
+      12.821,
+      13.243,
+      13.578
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 12.758,
+     "runs_ms": [
+      13.456,
+      12.758,
+      12.685,
+      13.233,
+      11.574
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 37.777,
+     "runs_ms": [
+      37.777,
+      38.788,
+      34.972,
+      40.384,
+      37.516
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 323.353,
+     "runs_ms": [
+      340.401,
+      322.372,
+      323.353,
+      330.416,
+      315.173
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 29.745,
+     "runs_ms": [
+      29.745,
+      27.942,
+      29.853,
+      29.772,
+      29.573
+     ],
+     "errors": []
+    }
+   }
+  },
+  "read_tail_huge": {
+   "name": "read_tail_huge",
+   "size": "huge 12066761B 200001 lines",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 8.497,
+     "runs_ms": [
+      8.639,
+      8.497,
+      8.474,
+      10.696,
+      8.047
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 11.739,
+     "runs_ms": [
+      11.757,
+      11.739,
+      11.239,
+      12.021,
+      11.609
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 11.695,
+     "runs_ms": [
+      11.723,
+      10.568,
+      11.695,
+      11.99,
+      11.154
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 32.914,
+     "runs_ms": [
+      32.914,
+      33.057,
+      32.53,
+      34.139,
+      32.909
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 335.141,
+     "runs_ms": [
+      328.909,
+      335.141,
+      321.935,
+      354.936,
+      344.87
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 53.432,
+     "runs_ms": [
+      51.419,
+      53.432,
+      50.23,
+      56.084,
+      56.421
+     ],
+     "errors": []
+    }
+   }
+  },
+  "hash_10mb": {
+   "name": "hash_10mb",
+   "size": "10485760B",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 18.855,
+     "runs_ms": [
+      22.243,
+      18.35,
+      18.855,
+      18.769,
+      19.025
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 21.674,
+     "runs_ms": [
+      23.948,
+      22.589,
+      21.674,
+      21.598,
+      21.612
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 20.417,
+     "runs_ms": [
+      20.417,
+      19.271,
+      21.728,
+      21.675,
+      19.878
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 53.41,
+     "runs_ms": [
+      71.165,
+      52.728,
+      52.648,
+      53.41,
+      67.353
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 306.025,
+     "runs_ms": [
+      390.026,
+      306.025,
+      287.489,
+      306.965,
+      299.204
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 45.021,
+     "runs_ms": [
+      45.344,
+      44.293,
+      44.736,
+      45.021,
+      46.232
+     ],
+     "errors": []
+    }
+   }
+  },
+  "grep_literal_tree": {
+   "name": "grep_literal_tree",
+   "size": "corpus 650 files 15112551B",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 111.906,
+     "runs_ms": [
+      122.16,
+      111.906,
+      112.416,
+      98.46,
+      107.457
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 92.746,
+     "runs_ms": [
+      107.378,
+      86.584,
+      93.159,
+      92.746,
+      85.981
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 101.502,
+     "runs_ms": [
+      110.881,
+      98.909,
+      98.666,
+      101.502,
+      103.404
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 139.898,
+     "runs_ms": [
+      164.021,
+      139.329,
+      139.898,
+      144.373,
+      137.286
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 525.457,
+     "runs_ms": [
+      547.03,
+      525.457,
+      555.986,
+      523.942,
+      450.699
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 161.47,
+     "runs_ms": [
+      153.348,
+      161.47,
+      173.661,
+      154.939,
+      161.645
+     ],
+     "errors": []
+    }
+   }
+  },
+  "grep_regex_tree": {
+   "name": "grep_regex_tree",
+   "size": "corpus 650 files 15112551B",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 92.005,
+     "runs_ms": [
+      109.471,
+      113.944,
+      92.005,
+      86.624,
+      85.836
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 91.514,
+     "runs_ms": [
+      83.798,
+      89.983,
+      98.344,
+      109.848,
+      91.514
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 118.412,
+     "runs_ms": [
+      142.212,
+      103.984,
+      111.101,
+      118.412,
+      121.877
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 136.533,
+     "runs_ms": [
+      151.432,
+      136.533,
+      137.93,
+      133.735,
+      132.67
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 520.77,
+     "runs_ms": [
+      492.983,
+      488.168,
+      534.091,
+      598.76,
+      520.77
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 180.512,
+     "runs_ms": [
+      180.007,
+      180.512,
+      192.202,
+      182.891,
+      169.71
+     ],
+     "errors": []
+    }
+   }
+  },
+  "glob_recursive_tree": {
+   "name": "glob_recursive_tree",
+   "size": "corpus 650 files 15112551B",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 7.398,
+     "runs_ms": [
+      14.015,
+      8.81,
+      7.398,
+      7.337,
+      6.645
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 13.013,
+     "runs_ms": [
+      21.303,
+      12.753,
+      13.013,
+      12.889,
+      13.016
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 10.017,
+     "runs_ms": [
+      16.423,
+      8.923,
+      10.017,
+      10.26,
+      9.134
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 51.739,
+     "runs_ms": [
+      51.739,
+      48.232,
+      48.748,
+      52.034,
+      51.79
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 368.678,
+     "runs_ms": [
+      397.485,
+      368.678,
+      359.611,
+      352.996,
+      370.051
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 61.368,
+     "runs_ms": [
+      61.578,
+      57.025,
+      62.408,
+      61.368,
+      59.245
+     ],
+     "errors": []
+    }
+   }
+  },
+  "replace_huge": {
+   "name": "replace_huge",
+   "size": "huge 12066761B 200001 lines",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 53.182,
+     "runs_ms": [
+      57.335,
+      49.577,
+      52.694,
+      53.182,
+      53.402
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 62.156,
+     "runs_ms": [
+      63.034,
+      67.038,
+      59.939,
+      58.625,
+      62.156
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 48.006,
+     "runs_ms": [
+      58.496,
+      47.85,
+      51.604,
+      47.276,
+      48.006
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 89.18,
+     "runs_ms": [
+      90.034,
+      81.365,
+      102.671,
+      89.18,
+      77.941
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 862.688,
+     "runs_ms": [
+      936.967,
+      881.771,
+      862.688,
+      830.385,
+      810.808
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 58.27,
+     "runs_ms": [
+      58.27,
+      60.25,
+      54.281,
+      55.261,
+      58.774
+     ],
+     "errors": []
+    }
+   }
+  },
+  "regex_replace_huge": {
+   "name": "regex_replace_huge",
+   "size": "huge 12066761B 200001 lines count=1",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 134.7,
+     "runs_ms": [
+      121.879,
+      140.103,
+      134.7,
+      129.582,
+      168.916
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 50.902,
+     "runs_ms": [
+      77.075,
+      50.528,
+      50.125,
+      50.902,
+      56.842
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 179.662,
+     "runs_ms": [
+      180.555,
+      179.662,
+      184.185,
+      161.151,
+      153.81
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 89.937,
+     "runs_ms": [
+      92.832,
+      89.937,
+      90.254,
+      86.463,
+      85.144
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 1450.748,
+     "runs_ms": [
+      1450.748,
+      1345.102,
+      1349.207,
+      1593.745,
+      1566.715
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 72.785,
+     "runs_ms": [
+      77.611,
+      73.206,
+      71.339,
+      72.785,
+      71.903
+     ],
+     "errors": []
+    }
+   }
+  },
+  "batch_50": {
+   "name": "batch_50",
+   "size": "50 files x 50 replace ops, one batch invocation",
+   "contenders": {
+    "forgers-rust": {
+     "median_ms": 84.439,
+     "runs_ms": [
+      113.861,
+      87.369,
+      76.313,
+      77.67,
+      84.439
+     ],
+     "errors": []
+    },
+    "forgers-go": {
+     "median_ms": 72.646,
+     "runs_ms": [
+      72.646,
+      71.24,
+      72.743,
+      71.613,
+      95.644
+     ],
+     "errors": []
+    },
+    "forgers-blood": {
+     "median_ms": 87.475,
+     "runs_ms": [
+      107.761,
+      109.614,
+      85.944,
+      87.475,
+      82.129
+     ],
+     "errors": []
+    },
+    "forgers-python": {
+     "median_ms": 120.791,
+     "runs_ms": [
+      123.07,
+      119.046,
+      115.36,
+      124.011,
+      120.791
+     ],
+     "errors": []
+    },
+    "baseline-powershell": {
+     "median_ms": 367.971,
+     "runs_ms": [
+      381.753,
+      367.971,
+      403.132,
+      342.004,
+      344.977
+     ],
+     "errors": []
+    },
+    "baseline-python-stdlib": {
+     "median_ms": 69.029,
+     "runs_ms": [
+      68.189,
+      69.029,
+      69.851,
+      67.033,
+      70.82
+     ],
+     "errors": []
+    }
+   }
+  }
+ },
+ "cold_spawn": {
+  "forgers-rust": {
+   "median_ms": 6.419,
+   "runs_ms": [
+    10.159,
+    6.33,
+    6.153,
+    6.903,
+    6.419
+   ],
+   "errors": []
+  },
+  "forgers-go": {
+   "median_ms": 10.211,
+   "runs_ms": [
+    12.997,
+    9.762,
+    10.236,
+    10.165,
+    10.211
+   ],
+   "errors": []
+  },
+  "forgers-blood": {
+   "median_ms": 8.445,
+   "runs_ms": [
+    11.061,
+    8.171,
+    8.445,
+    8.687,
+    7.826
+   ],
+   "errors": []
+  },
+  "forgers-python": {
+   "median_ms": 32.662,
+   "runs_ms": [
+    35.96,
+    34.699,
+    32.662,
+    31.301,
+    30.454
+   ],
+   "errors": []
+  },
+  "baseline-powershell": {
+   "median_ms": 222.578,
+   "runs_ms": [
+    225.541,
+    221.912,
+    222.578,
+    220.882,
+    230.799
+   ],
+   "errors": []
+  },
+  "baseline-python-stdlib": {
+   "median_ms": 28.93,
+   "runs_ms": [
+    33.324,
+    29.351,
+    27.249,
+    28.93,
+    28.338
+   ],
+   "errors": []
+  }
+ }
+}

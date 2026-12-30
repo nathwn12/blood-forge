@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""editpy-read (edit-gauntlet SPEC implementation, Python read tool).
 
-Thin entry script: the implementation lives in the sibling `forgers_pkg`
-package (common/read/write/regex/glob/cli). The script directory is
-inserted into sys.path so the package also imports when invoked by
-absolute path from another cwd. Dispatch goes through the per-tool gate
-in forgers_pkg.cli.main_for, which refuses commands this tool does not own.
-"""
 import os
 import sys
 

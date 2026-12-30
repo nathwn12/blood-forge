@@ -680,8 +680,7 @@ def _(t):
     check(got == "42", f"--type=str -> {got!r}")
 
 
-@case("write", "jsonset_bad_type_rc2_unchanged",
-       xfail={"rust": "SPEC Commands 2: --type enum is auto|str|int|bool|float; rust accepts --type=bogus rc0 (known divergence, smoke-parity KNOWN_DIVERGENCES)"})
+@case("write", "jsonset_bad_type_rc2_unchanged")
 def _(t):
     t.write("j.json", '{"k": 0}\n')
     before = t.bytes_of("j.json")
@@ -765,15 +764,13 @@ def _(t):
     t.expect_bytes("data/settings.toml", before)
 
 
-@case("write", "tomlset_missing_file_refused",
-       xfail={"rust": "rust creates the missing file rc0 (observed 2026-12-27); SPEC Commands 2b: existing file required; python/go/blood refuse rc2"})
+@case("write", "tomlset_missing_file_refused")
 def _(t):
     rc, out, err = t.run(["toml-set", t.p("nope.toml"), "a", "1"])
     check(rc != 0, "toml-set on missing file must refuse (existing file required)")
 
 
-@case("write", "envset_existing_preserves_export_and_comment",
-       xfail={"rust": "SPEC 2b/v4: env-set preserves trailing comments; rust drops ' # keepme' on env-set (observed 2026-12-27)"})
+@case("write", "envset_existing_preserves_export_and_comment")
 def _(t):
     t.copy_fx("data/app.env")
     rc, out, err = t.run(["env-set", t.p("data/app.env"), "FOO", "new", "--no-backup"])
@@ -800,8 +797,7 @@ def _(t):
     t.expect_bytes("data/app.env", before)
 
 
-@case("write", "envset_missing_file_refused",
-       xfail={"rust": "rust creates the missing file rc0 (observed 2026-12-27); SPEC Commands 2b: existing file required; python/go/blood refuse rc2"})
+@case("write", "envset_missing_file_refused")
 def _(t):
     rc, out, err = t.run(["env-set", t.p("nope.env"), "FOO", "x"])
     check(rc != 0, "env-set on missing file must refuse")
@@ -910,8 +906,7 @@ def _(t):
     check(t.files() == ["a.txt"], f"batch dry-run left files: {t.files()}")
 
 
-@case("write", "batch_no_backup_no_fsync_flags",
-       xfail={"python": "SPEC v6.2: batch must honor CLI --no-backup (effective backup = per-op AND not --no-backup); python writes .pre-edit.bak anyway (observed 2026-12-27)", "blood": "SPEC v6.2: batch must honor CLI --no-backup; blood writes .pre-edit.bak anyway (observed 2026-12-27)"})
+@case("write", "batch_no_backup_no_fsync_flags")
 def _(t):
     t.write("a.txt", "alpha one\n")
     payload = {"mode": "sequential", "dry_run": False, "ops": [

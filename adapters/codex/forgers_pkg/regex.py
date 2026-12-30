@@ -1,6 +1,6 @@
 import os
 import sys
-from forgers_pkg.common import (BOM, OpError, _UTF16_BE_BOM, _UTF16_LE_BOM, _write_stdout, count_ok, decode_once, to_file_nl)
+from forgers_pkg.common import (BOM, OpError, _UTF16_BE_BOM, _UTF16_LE_BOM, _write_stderr, _write_stdout, count_ok, decode_once, to_file_nl)
 from forgers_pkg.glob import (_walk_files_rel)
 from forgers_pkg.read import (_elide_line, _exotic_breaks_present)
 
@@ -11,7 +11,6 @@ def _compile_regex(pattern):
         return re.compile(_translate_re_backrefs(pattern))
     except re.error as e:
         raise OpError(f"unsupported regex construct: {e}")
-
 
 def _parse_repl_tokens(repl, rx):
     tokens = []
@@ -69,7 +68,6 @@ def _parse_repl_tokens(repl, rx):
     flush()
     return tokens
 
-
 def apply_regex(text, pattern, repl, count_spec, nl):
     if pattern is None or repl is None:
         raise OpError("regex needs pattern and new")
@@ -104,12 +102,8 @@ def apply_regex(text, pattern, repl, count_spec, nl):
         raise OpError(f"count guard failed (expected {want}, found {made})")
     return cur, made
 
-
 def _re_bytes_ok(pattern):
-    """Conservative allowlist for whole-content bytes-regex grep: no anchors,
-    no boundary/space classes, no lookarounds, no DOTALL/MULTILINE flags, no
-    literal newline/carriage-return in the pattern. Anything else falls back
-    to the per-line str oracle."""
+
     if not pattern.isascii() or "\n" in pattern or "\r" in pattern:
         return False
     i = 0
@@ -153,9 +147,7 @@ def _re_bytes_ok(pattern):
         i += 1
     return True
 
-
 _RE_BYTES_CACHE = {}
-
 
 def _bytes_rx(pat, icase):
     key = (pat, icase)
@@ -168,20 +160,16 @@ def _bytes_rx(pat, icase):
             _RE_BYTES_CACHE[key] = r
     return r
 
-
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
-
 def _read_file_raw(path):
-    # os.open + os.read skips Python's buffered-file object setup; on a tree
-    # of hundreds of small files (grep -r) that overhead dominated the scan.
+
     fd = os.open(path, os.O_RDONLY | _O_BINARY)
     try:
         first = os.read(fd, 262144)
         if len(first) < 262144:
             return first
-        # Large file: rewind and read it in one fstat-sized syscall so a
-        # whole-file grep does not pay a chunked-read + join copy.
+
         remaining = os.fstat(fd).st_size
         os.lseek(fd, 0, 0)
         b = os.read(fd, remaining)
@@ -194,7 +182,6 @@ def _read_file_raw(path):
         return chunks[0] if len(chunks) == 1 else b"".join(chunks)
     finally:
         os.close(fd)
-
 
 def _grep_scan(args):
     path, rx, needle, max_hits, fast_read = args
@@ -302,11 +289,8 @@ def _grep_scan(args):
                 break
     return hits, []
 
-
 def _translate_re_backrefs(pattern):
-    # Python re has \1..\9 but no \k<name> / \k'name' spellings; translate
-    # those to (?P=name) outside character classes. Escaped pairs (including
-    # a literal backslash) pass through untouched.
+
     out = []
     i = 0
     n = len(pattern)
@@ -335,7 +319,6 @@ def _translate_re_backrefs(pattern):
         i += 1
     return "".join(out)
 
-
 def _expand_grep_paths(paths, glob_pat=None):
     import fnmatch
     import re
@@ -363,12 +346,8 @@ def _expand_grep_paths(paths, glob_pat=None):
             out.append(sp)
     return out
 
-
 def _grep_scan_parallel(jobs):
-    """Scan files on a few raw worker threads. Whole-file scans are I/O
-    bound (open/read per file), so contiguous slices go to each worker;
-    using _thread directly avoids importing concurrent.futures/logging,
-    which cost more than the scans on a grep -r of small files."""
+
     import _thread
 
     n = len(jobs)
@@ -420,12 +399,9 @@ def _grep_scan_parallel(jobs):
         raise err[0]
     return results
 
-
 def core_grep(pattern, files, ignore_case=False, max_matches=200, full=False, glob_pat=None):
     pat = str(pattern)
-    # Literal fast path: a pattern with no regex metacharacters (and no
-    # case folding, whose Unicode semantics differ from str casing) is a
-    # plain substring search; it never imports re.
+
     _META = ".^$*+?{}[]|()\\"
     needle = pat if (not ignore_case and not any(c in _META for c in pat)) else None
     rx = None
@@ -459,7 +435,6 @@ def core_grep(pattern, files, ignore_case=False, max_matches=200, full=False, gl
             out.append(f"{p}:{i}:{content}")
     return "\n".join(out), len(out), skipped, truncated
 
-
 def op_grep(args):
     out, count, skipped, truncated = core_grep(
         args.pattern, args.files, args.ignore_case, args.max,
@@ -468,10 +443,8 @@ def op_grep(args):
     if out:
         _write_stdout(out + "\n")
     for p in skipped:
-        print(f"edit.py: skipped binary {p}", file=sys.stderr)
+        _write_stderr(f"edit.py: skipped binary {p}\n")
     if truncated:
         cap_n = int(args.max) if getattr(args, "max", None) else 200
-        print(f"# grep capped at {cap_n} matches (use --max=0 for all matches)", file=sys.stderr)
+        _write_stderr(f"# grep capped at {cap_n} matches (use --max=0 for all matches)\n")
     return 0 if count else 1
-
-

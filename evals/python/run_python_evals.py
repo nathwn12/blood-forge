@@ -69,6 +69,10 @@ DROPPED_CROSS = {
     "serve_read_then_unchanged_stub", "serve_glob_and_regex_ops",
     "serve_bogus_op_ok_false",
 }
+# Cases fixed in the Python home: drop their python xfail here (the shared
+# RE.CASES marker stays until the post-seal shared strip; blood drops its own).
+PYTHON_XFAIL_DONE = {"batch_no_backup_no_fsync_flags"}
+
 DROPPED_REASON = ("serve/exec belonged to the one-binary dispatch; dropped "
                   "from Python home per sequential-homes plan (SPEC sec.8 is "
                   "not a per-tool contract)")
@@ -141,6 +145,8 @@ def build_case_list():
     """(ability, tool, name, fn, heavy, xfail) tuples for the Python home."""
     out = []
     for ability, name, fn, heavy, xfail in RE.CASES:
+        if name in PYTHON_XFAIL_DONE:
+            xfail = {k: v for k, v in xfail.items() if k != "python"}
         if ability in TOOL_OF_ABILITY:
             out.append((ability, ability, name, fn, heavy, xfail))
         elif ability == "cross":
