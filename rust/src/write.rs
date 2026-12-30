@@ -212,7 +212,6 @@ pub(crate) fn apply_replace(
     Ok((result, found))
 }
 
-// ---------------- json-set ----------------
 pub(crate) fn parse_int_value(s: &str) -> Res<Value> {
     let t = s.trim();
     if let Ok(i) = t.parse::<i64>() {
@@ -225,6 +224,10 @@ pub(crate) fn parse_int_value(s: &str) -> Res<Value> {
 }
 
 pub(crate) fn parse_value(raw: &Value, type_name: &str) -> Res<Value> {
+    let type_name = if type_name.is_empty() { "auto" } else { type_name };
+    if !matches!(type_name, "auto" | "str" | "int" | "bool" | "float") {
+        return Err(format!("invalid --type {type_name:?} (expected auto|str|int|bool|float)"));
+    }
     let s = match raw.as_str() {
         Some(v) => v,
         None => return Ok(raw.clone()),
@@ -266,8 +269,7 @@ pub(crate) fn parse_value(raw: &Value, type_name: &str) -> Res<Value> {
             }
             Ok(Value::String(s.to_string()))
         }
-        // unknown type names fall through to the raw string (Python behaviour)
-        _ => Ok(Value::String(s.to_string())),
+        _ => Err(format!("invalid --type {type_name:?} (expected auto|str|int|bool|float)")),
     }
 }
 
@@ -280,7 +282,6 @@ pub(crate) fn value_to_key_string(v: &Value) -> Res<String> {
     }
 }
 
-// ---------------- surgical json-set scanner (existing-path replace) ----------------
 pub(crate) fn json_skip_ws(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') {
         i += 1;
@@ -543,8 +544,6 @@ pub(crate) fn apply_json_set(text: &str, key: &str, value: &Value, type_name: &s
     if !matches!(parsed, Value::Object(_)) {
         return Err("top level is not a JSON object".to_string());
     }
-    // Existing path: replace only the value span, preserving every other
-    // byte (formatting, key order, trailing-newline absence).
     if json_path_exists(&parsed, &keys) {
         if let Some((s, e)) = json_find_path_span(text, &keys) {
             if s <= e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e) {
@@ -557,15 +556,11 @@ pub(crate) fn apply_json_set(text: &str, key: &str, value: &Value, type_name: &s
                 }
             }
         }
-        // Scanner miss on a parsed-existing path: fall through to the
-        // structured rewrite rather than failing.
     }
     let mut map = match parsed {
         Value::Object(m) => m,
         _ => return Err("top level is not a JSON object".to_string()),
     };
-    // walk down, creating missing intermediate objects and overwriting
-    // any existing scalar/array intermediate with an object
     fn set_in(m: &mut Map<String, Value>, keys: &[String], leaf: Value) {
         if keys.is_empty() {
             return;
@@ -591,7 +586,6 @@ pub(crate) fn apply_json_set(text: &str, key: &str, value: &Value, type_name: &s
     Ok(to_file_nl(&out, dominant_nl(text)).into_owned())
 }
 
-// ---------------- toml-set / env-set (line-surgical) ----------------
 pub(crate) fn toml_basic_quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -1016,7 +1010,6 @@ pub(crate) fn apply_toml_set(text: &str, key: &str, value: &Value, type_name: &s
         lines.insert(insert_pos, (new_line, nl.to_string()));
         return Ok(join_preserve_lines(&lines));
     }
-    // Missing section: append header + key at EOF (longest-section split).
     let section_segs_last: Vec<String> = segs_all[..n - 1].to_vec();
     if !lines.is_empty() && lines[lines.len() - 1].1.is_empty() {
         let last = lines.len() - 1;
@@ -1092,6 +1085,43 @@ pub(crate) fn env_match_eq(content: &str, key: &str) -> Option<usize> {
     None
 }
 
+pub(crate) fn env_value_end(content: &str, start: usize) -> usize {
+    let b = content.as_bytes();
+    if b.get(start) == Some(&b'"') {
+        let mut i = start + 1;
+        while i < b.len() {
+            match b[i] {
+                b'\\' => i += 2,
+                b'"' => return i + 1,
+                _ => i += 1,
+            }
+        }
+        return b.len();
+    }
+    if b.get(start) == Some(&b'\'') {
+        let mut i = start + 1;
+        while i < b.len() {
+            if b[i] == b'\'' {
+                return i + 1;
+            }
+            i += 1;
+        }
+        return b.len();
+    }
+    let mut i = start;
+    while i < b.len() {
+        if b[i] == b'#' && i > 0 && matches!(b[i - 1], b' ' | b'\t') {
+            let mut end = i;
+            while end > 0 && matches!(b[end - 1], b' ' | b'\t') {
+                end -= 1;
+            }
+            return end;
+        }
+        i += 1;
+    }
+    b.len()
+}
+
 pub(crate) fn apply_env_set(text: &str, key: &str, value: &Value) -> Res<String> {
     if key.is_empty()
         || key
@@ -1109,9 +1139,16 @@ pub(crate) fn apply_env_set(text: &str, key: &str, value: &Value) -> Res<String>
     let mut lines = split_preserve_lines(text);
     for line in lines.iter_mut() {
         if let Some(eq) = env_match_eq(&line.0, key) {
-            let mut new_content = String::with_capacity(eq + 1 + serialized.len());
-            new_content.push_str(line.0.get(..=eq).unwrap_or(""));
+            let b = line.0.as_bytes();
+            let mut vstart = eq + 1;
+            while vstart < b.len() && matches!(b[vstart], b' ' | b'\t') {
+                vstart += 1;
+            }
+            let vend = env_value_end(&line.0, vstart);
+            let mut new_content = String::with_capacity(line.0.len() + serialized.len());
+            new_content.push_str(line.0.get(..vstart).unwrap_or(""));
             new_content.push_str(&serialized);
+            new_content.push_str(line.0.get(vend..).unwrap_or(""));
             line.0 = new_content;
             return Ok(join_preserve_lines(&lines));
         }
@@ -1124,7 +1161,6 @@ pub(crate) fn apply_env_set(text: &str, key: &str, value: &Value) -> Res<String>
     Ok(join_preserve_lines(&lines))
 }
 
-// ---------------- JSON op field helpers ----------------
 pub(crate) fn python_truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -1235,7 +1271,6 @@ pub(crate) fn op_text(op: &Value) -> Res<String> {
     Err("missing text".to_string())
 }
 
-// ---------------- in-memory file ops (shared by batch and serve) ----------------
 #[derive(Clone)]
 pub(crate) struct FileState {
     pub(crate) path: String,
@@ -1318,6 +1353,9 @@ pub(crate) fn apply_in_memory(st: &mut FileState, op: &Value) -> Res<String> {
             Ok(format!("written {} ({} bytes)", st.path, n))
         }
         "toml-set" | "env-set" => {
+            if st.cur.is_none() {
+                return Err(format!("{}: file does not exist", st.path));
+            }
             let key_v = op.get("key").cloned().unwrap_or(Value::Null);
             let key = value_to_key_string(&key_v)
                 .map_err(|e| format!("{}: {e}", st.path))?;
@@ -1401,7 +1439,6 @@ pub(crate) fn apply_in_memory(st: &mut FileState, op: &Value) -> Res<String> {
     }
 }
 
-// ---------------- run op ----------------
 pub(crate) fn truncate_chars(s: &str, n: usize) -> String {
     if s.chars().count() > n {
         let head: String = s.chars().take(n).collect();
@@ -1578,7 +1615,6 @@ pub(crate) fn core_run(op: &Value) -> Res<String> {
     }
 }
 
-// ---------------- batch (all-or-nothing in-memory, then atomic writes) ----------------
 #[derive(Clone, Debug)]
 pub(crate) enum PhysAction {
     Delete { path: String, backup: bool },
@@ -1848,7 +1884,6 @@ pub(crate) fn run_batch(payload: &Value, cli_mode: Option<&str>, cli_dry: bool, 
             Value::Object(_) => op_bool(payload, "full", false),
             _ => false,
         };
-    // diffs per changed file, in first-touch order
     let mut diffs = String::new();
     if want_diff {
         for st in states.iter() {
@@ -2240,14 +2275,12 @@ pub(crate) fn cmd_toml_set(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return cli_fail(&e),
     };
-    let (text, raw, enc) = match read_text_or_empty(&file) {
+    let (text, raw, enc) = match read_text(&file) {
         Ok(v) => v,
         Err(e) => return cli_fail(&e),
     };
-    if let Some(r) = &raw {
-        if let Err(code) = hash_guard_cli(&file, r, Some(&text), enc, &parsed) {
-            return code;
-        }
+    if let Err(code) = hash_guard_cli(&file, &raw, Some(&text), enc, &parsed) {
+        return code;
     }
     let type_name = parsed.get("type").unwrap_or("auto");
     let out = match apply_toml_set(&text, &key, &Value::String(value), type_name) {
@@ -2266,7 +2299,7 @@ pub(crate) fn cmd_toml_set(args: &[String]) -> i32 {
         &out,
         !parsed.has("no-backup"),
         !parsed.has("no-fsync"),
-        raw.as_deref(),
+        Some(&raw),
         enc,
     ) {
         Ok(()) => {
@@ -2298,14 +2331,17 @@ pub(crate) fn cmd_env_set(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return cli_fail(&e),
     };
-    let (text, raw, enc) = match read_text_or_empty(&file) {
+    if let Some(tn) = parsed.get("type") {
+        if !tn.is_empty() && !matches!(tn, "auto" | "str" | "int" | "bool" | "float") {
+            return cli_fail(&format!("invalid --type {tn:?} (expected auto|str|int|bool|float); file untouched"));
+        }
+    }
+    let (text, raw, enc) = match read_text(&file) {
         Ok(v) => v,
         Err(e) => return cli_fail(&e),
     };
-    if let Some(r) = &raw {
-        if let Err(code) = hash_guard_cli(&file, r, Some(&text), enc, &parsed) {
-            return code;
-        }
+    if let Err(code) = hash_guard_cli(&file, &raw, Some(&text), enc, &parsed) {
+        return code;
     }
     let out = match apply_env_set(&text, &key, &Value::String(value)) {
         Ok(o) => o,
@@ -2323,7 +2359,7 @@ pub(crate) fn cmd_env_set(args: &[String]) -> i32 {
         &out,
         !parsed.has("no-backup"),
         !parsed.has("no-fsync"),
-        raw.as_deref(),
+        Some(&raw),
         enc,
     ) {
         Ok(()) => {

@@ -1,7 +1,5 @@
 namespace editblood
 
-// ---- regex (presence-only backtracking VM; RE2-subset syntax) ----
-
 @derive(Copy)
 enum RInstr {
     Ch { cp: u32, fold: bool },
@@ -916,11 +914,6 @@ fn re_at(prog: Vec<RInstr>, classes: Vec<RClass>, text: Vec<u32>, pc: u64, pos: 
     r
 }
 
-// Leading literal run of the program: zero-width Save/Bol/Wb instructions
-// may precede it, but any Split/Jmp/other instruction ends the run. Every
-// match of such a program must contain this codepoint run (with the
-// uniform fold flag), so callers may prefilter on it. Empty when the
-// program starts with a branch or mixes fold flags.
 fn required_prefix(rx: Regex) -> (Vec<u32>, bool) {
     let need: Vec<u32> = Vec.new()
     let fold0: bool = false
@@ -1468,7 +1461,6 @@ fn apply_regex_text(text: str, pattern: str, repl: str, spec: (u8, i64)) -> (str
     let obs: Vec<u8> = utf8_of_cps(out)
     (std.text.from_utf8_lossy(obs.view_of()), found)
 }
-
 
 fn h_regex(args: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Oops } {
     let (pos, opts, bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, ["--count", "--hash", "--hash-prefix", "--expect-hash", "--pattern", "--new", "--repl"], ["--dry-run", "--no-backup", "--no-fsync"], 3u64, 3u64)?

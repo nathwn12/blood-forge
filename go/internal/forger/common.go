@@ -26,8 +26,6 @@ import (
 
 var bomBytes = []byte{0xEF, 0xBB, 0xBF}
 
-// xerr mimics a Python exception: Class is the exception type name and Msg
-// is str(exception). Serve prefixes "Class: Msg"; CLI fails print Msg only.
 type xerr struct {
 	Class    string
 	Msg      string
@@ -50,7 +48,6 @@ func fileNotFoundErr(path string) *xerr {
 		Msg: fmt.Sprintf("[Errno 2] No such file or directory: %s", pyReprStr(path))}
 }
 
-// osify classifies a Go os error into a Python-style OSError subclass error.
 func osify(path string, err error) *xerr {
 	if errors.Is(err, fs.ErrNotExist) {
 		return fileNotFoundErr(path)
@@ -101,7 +98,6 @@ func isFloatFormNum(s string) bool {
 	return strings.ContainsAny(s, ".eE")
 }
 
-// pyReprStr renders a Python repr() of a string.
 func pyReprStr(s string) string {
 	quote := byte('\'')
 	if strings.Contains(s, "'") && !strings.Contains(s, "\"") {
@@ -140,7 +136,6 @@ func pyReprStr(s string) string {
 	return sb.String()
 }
 
-// pyReprVal renders Python repr() of a JSON-decoded value.
 func pyReprVal(v interface{}) string {
 	switch t := v.(type) {
 	case nil:
@@ -167,7 +162,6 @@ func pyReprVal(v interface{}) string {
 	return "None"
 }
 
-// pyStr renders Python str() of a JSON-decoded value.
 func pyStr(v interface{}) string {
 	switch t := v.(type) {
 	case nil:
@@ -227,8 +221,6 @@ func numToFloat(s string) (float64, bool) {
 	return f, true
 }
 
-// pyParseInt validates like Python int(str) and returns the canonical decimal
-// string (what str(int) would produce).
 func pyParseInt(s string) (string, bool) {
 	t := strings.TrimSpace(s)
 	if t == "" {
@@ -246,7 +238,6 @@ func pyParseInt(s string) (string, bool) {
 	if rest == "" {
 		return "", false
 	}
-	// digits with single underscores between digits
 	for j := 0; j < len(rest); j++ {
 		c := rest[j]
 		if c >= '0' && c <= '9' {
@@ -278,7 +269,6 @@ func floatConvMsg(s string) string {
 	return fmt.Sprintf("could not convert string to float: %s", pyReprStr(s))
 }
 
-// clampParseInt64 parses a canonical decimal string, clamping on overflow.
 func clampParseInt64(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
@@ -293,8 +283,6 @@ func clampParseInt64(s string) int64 {
 var pyFloatDecimalRe *regexp.Regexp
 var pyFloatDecimalReOnce sync.Once
 
-// floatDecimalRe compiles the Python-float pattern lazily so --help and
-// other non-float paths pay no regexp compile cost at startup.
 func floatDecimalRe() *regexp.Regexp {
 	pyFloatDecimalReOnce.Do(func() {
 		pyFloatDecimalRe = regexp.MustCompile(`^[+-]?(?:\d(?:_?\d)*(\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$`)
@@ -302,7 +290,6 @@ func floatDecimalRe() *regexp.Regexp {
 	return pyFloatDecimalRe
 }
 
-// pyParseFloat validates like Python float(str).
 func pyParseFloat(s string) (float64, bool) {
 	t := strings.TrimSpace(s)
 	if t == "" {
@@ -351,8 +338,6 @@ func pyIsFloat(s string) bool {
 	return ok
 }
 
-// pyReprFloat renders a float64 the way Python repr(float) does (which is
-// what json.dumps emits for floats).
 func pyReprFloat(f float64) string {
 	if math.IsNaN(f) {
 		return "NaN"
@@ -369,7 +354,7 @@ func pyReprFloat(f float64) string {
 		}
 		return "0.0"
 	}
-	s := strconv.FormatFloat(f, 'e', -1, 64) // e.g. "-1.2345e+06"
+	s := strconv.FormatFloat(f, 'e', -1, 64)
 	neg := false
 	if strings.HasPrefix(s, "-") {
 		neg = true
@@ -420,7 +405,6 @@ func clampFloatToInt64(f float64) int64 {
 	return int64(f)
 }
 
-// pyIntValue converts a JSON value like Python int(v).
 func pyIntValue(v interface{}) (int64, *xerr) {
 	switch t := v.(type) {
 	case JNum:
@@ -454,7 +438,6 @@ func pyIntValue(v interface{}) (int64, *xerr) {
 	}
 }
 
-// pyFloatValue converts a JSON value like Python float(v).
 func pyFloatValue(v interface{}) (float64, *xerr) {
 	switch t := v.(type) {
 	case JNum:
@@ -478,7 +461,6 @@ func pyFloatValue(v interface{}) (float64, *xerr) {
 	}
 }
 
-// parseCountStr mirrors parse_count for a string spec: "any", ">=N", or "N".
 func parseCountStr(spec string) (string, int64, *xerr) {
 	if spec == "any" {
 		return "any", 0, nil
@@ -497,7 +479,6 @@ func parseCountStr(spec string) (string, int64, *xerr) {
 	return "eq", clampParseInt64(cs), nil
 }
 
-// parseCountVal mirrors parse_count for a JSON value (string or number).
 func parseCountVal(spec interface{}) (string, int64, *xerr) {
 	if s, ok := spec.(string); ok {
 		return parseCountStr(s)
@@ -523,8 +504,6 @@ func countOk(found int, kind string, n int64) bool {
 		return int64(found) == n
 	}
 }
-
-// ---- Ordered JSON value model (dict order preserved like Python) ----
 
 type JNum string
 
@@ -557,8 +536,6 @@ func (o *JObj) Set(k string, v interface{}) {
 }
 
 type JArr []interface{}
-
-// ---- Hand-rolled JSON parser with Python-style errors ----
 
 type jParser struct {
 	s   string
@@ -648,7 +625,7 @@ func (p *jParser) parseValue() (interface{}, *xerr) {
 }
 
 func (p *jParser) parseObject() (interface{}, *xerr) {
-	p.pos++ // '{'
+	p.pos++
 	obj := &JObj{}
 	p.skipWS()
 	if p.pos < len(p.s) && p.s[p.pos] == '}' {
@@ -689,7 +666,7 @@ func (p *jParser) parseObject() (interface{}, *xerr) {
 }
 
 func (p *jParser) parseArray() (interface{}, *xerr) {
-	p.pos++ // '['
+	p.pos++
 	arr := JArr{}
 	p.skipWS()
 	if p.pos < len(p.s) && p.s[p.pos] == ']' {
@@ -741,7 +718,7 @@ func (p *jParser) readHex4() (int, bool) {
 
 func (p *jParser) parseString() (interface{}, *xerr) {
 	start := p.pos
-	p.pos++ // opening quote
+	p.pos++
 	var sb strings.Builder
 	for {
 		if p.pos >= len(p.s) {
@@ -869,7 +846,6 @@ func (p *jParser) parseNumber() (interface{}, *xerr) {
 	return JNum(pyReprFloat(f)), nil
 }
 
-// parseJSONDoc parses a whole JSON document like Python json.loads.
 func parseJSONDoc(text string) (interface{}, *xerr) {
 	p := &jParser{s: text}
 	v, err := p.parseValue()
@@ -883,9 +859,6 @@ func parseJSONDoc(text string) (interface{}, *xerr) {
 	return v, nil
 }
 
-// ---- JSON encoder (Python dumps style) ----
-
-// pyEncStr quotes a string like json.dumps(..., ensure_ascii=False).
 func pyEncStr(s string) string {
 	var sb strings.Builder
 	sb.WriteByte('"')
@@ -972,8 +945,6 @@ func encJSON(v interface{}, indent string, pretty bool) string {
 func dumpsIndent2(v interface{}) string { return encJSON(v, "", true) }
 func encCompact(v interface{}) string   { return encJSON(v, "", false) }
 
-// ---- Newline helpers (mirror incumbent dominant_nl / to_file_nl) ----
-
 func dominantNL(text string) string {
 	if strings.Contains(text, "\r\n") {
 		return "\r\n"
@@ -982,8 +953,6 @@ func dominantNL(text string) string {
 }
 
 func toNL(frag, nl string) string {
-	// Effective target: CRLF only when nl is CRLF, else LF (matches the
-	// previous three-pass ReplaceAll chain for every nl value).
 	target := "\n"
 	if nl == "\r\n" {
 		target = "\r\n"
@@ -1011,8 +980,6 @@ func toNL(frag, nl string) string {
 	}
 	return b.String()
 }
-
-// ---- Python splitlines ----
 
 func splitlinesPy(text string) []string {
 	var out []string
@@ -1055,7 +1022,6 @@ func splitlinesPy(text string) []string {
 	return out
 }
 
-// linesKeepEnds splits after each '\n' (input should be LF-normalized).
 func linesKeepEnds(text string) []string {
 	if text == "" {
 		return nil
@@ -1077,13 +1043,9 @@ func linesKeepEnds(text string) []string {
 	return out
 }
 
-// ---- File helpers ----
-
 func stripBOMStr(s string) string {
 	return strings.TrimPrefix(s, string(bomBytes))
 }
-
-// ---- Uniform encoding extension v2 ----
 
 type fileEnc int
 
@@ -1635,7 +1597,6 @@ func first12(cands []string) string {
 	return cands[0][:12]
 }
 
-// guardCore mirrors guard_hash_op (serve/batch style message).
 func guardCore(path string, cands []string, expect interface{}) *xerr {
 	if !pyTruthy(expect) {
 		return nil
@@ -1651,7 +1612,6 @@ func guardCore(path string, cands []string, expect interface{}) *xerr {
 		path, expStr, first12(cands)))
 }
 
-// cliGuard mirrors guard_hash (CLI style message text, without fail prefix).
 func cliGuard(path string, cands []string, expect string) (string, bool) {
 	if expect == "" {
 		return "", false
@@ -1666,8 +1626,6 @@ func cliGuard(path string, cands []string, expect string) (string, bool) {
 		path, expect, first12(cands)), true
 }
 
-// guardCoreE is guardCore with lazy candidate hashing: no sha256 is computed
-// when no hash guard was requested.
 func guardCoreE(path string, raw []byte, current string, enc fileEnc, expect interface{}) *xerr {
 	if !pyTruthy(expect) {
 		return nil
@@ -1675,7 +1633,6 @@ func guardCoreE(path string, raw []byte, current string, enc fileEnc, expect int
 	return guardCore(path, candHexes(raw, current, enc), expect)
 }
 
-// cliGuardE is cliGuard with lazy candidate hashing (see guardCoreE).
 func cliGuardE(path string, raw []byte, current string, enc fileEnc, expect string) (string, bool) {
 	if expect == "" {
 		return "", false
@@ -1822,8 +1779,6 @@ func (c *nlCursor) advance(hit int) (int, int, int, int) {
 	return lineNo, ls, ce, ns
 }
 
-// ---- Core run ----
-
 func pyReprList(items []string) string {
 	parts := make([]string, len(items))
 	for i, s := range items {
@@ -1832,8 +1787,6 @@ func pyReprList(items []string) string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
-// ---- Cross-process per-file locks (OS-released, byte locks in %TEMP%\forgers-locks) ----
-
 var (
 	procLockFileEx   = kernel32DLL.NewProc("LockFileEx")
 	procUnlockFileEx = kernel32DLL.NewProc("UnlockFileEx")
@@ -1841,8 +1794,6 @@ var (
 
 const lockfileExclusiveLock = 0x00000002
 
-// lockOffset maps an absolute target path to a byte offset in the shared lock
-// file via sha256. Distinct paths colliding on an offset only share a mutex.
 func lockOffset(target string) (uint64, *xerr) {
 	abs, err := filepath.Abs(target)
 	if err != nil {

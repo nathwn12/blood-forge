@@ -123,8 +123,6 @@ func writeAtomicEnc(path, text string, backup, sync bool, enc fileEnc, origRawOp
 	return nil
 }
 
-// ---- Core replace / json-set ----
-
 func applyReplace(text, old, new, kind string, n int64, nl string) (string, int, *xerr) {
 	oldN := toNL(old, nl)
 	newN := toNL(new, nl)
@@ -202,7 +200,6 @@ func isAutoFloat(s string) bool {
 	return i == len(s)
 }
 
-// parseValuePy mirrors incumbent parse_value.
 func parseValuePy(v interface{}, typeV interface{}) (interface{}, *xerr) {
 	typeName, _ := typeV.(string)
 	if s, isStr := v.(string); isStr {
@@ -518,8 +515,6 @@ func applyJSONSet(text string, keyV, valueV, typeV interface{}) (string, *xerr) 
 	out := dumpsIndent2(obj) + "\n"
 	return toNL(out, nl), nil
 }
-
-// ---- TOML / ENV surgical set ----
 
 type textLine struct {
 	start   int
@@ -1409,8 +1404,6 @@ func coreRenameOp(op *JObj, from string, expect interface{}) (string, *xerr) {
 	return fmt.Sprintf("renamed %s to %s", from, to), nil
 }
 
-// ---- Core file ops (serve/exec; mirror incumbent core_file_op) ----
-
 func renameDestOf(op *JObj) string {
 	for _, fld := range []string{"to", "dest", "target"} {
 		if tv, has := op.Get(fld); has {
@@ -1673,8 +1666,6 @@ func coreFileOpInner(op *JObj) (string, *xerr) {
 	return "", opErr(fmt.Sprintf("unknown file op %s", pyReprStr(kind)))
 }
 
-// ---- Unified diff (difflib-style, LCS based) ----
-
 type opcode struct {
 	tag    string
 	i1, i2 int
@@ -1689,8 +1680,6 @@ func lcsOpcodes(a, b []string) []opcode {
 	if int64(n+1)*int64(m+1) <= 4000000 {
 		return lcsCore(a, b)
 	}
-	// Trim the common prefix/suffix so a small edit deep inside huge inputs
-	// gets a minimal diff instead of the delete-all/insert-all fallback.
 	pre := 0
 	for pre < n && pre < m && a[pre] == b[pre] {
 		pre++
@@ -1731,7 +1720,6 @@ func lcsOpcodes(a, b []string) []opcode {
 
 func lcsCore(a, b []string) []opcode {
 	n, m := len(a), len(b)
-	// dp[i][j] = LCS length of a[i:], b[j:], stored flat at i*stride+j.
 	stride := m + 1
 	dp := make([]int, (n+1)*stride)
 	at := func(i, j int) int { return dp[i*stride+j] }
@@ -1993,8 +1981,6 @@ func creationDiff(path, newText string, full bool, nl string) string {
 	}
 	return sb.String()
 }
-
-// ---- Batch (gauntlet SPEC: all-or-nothing, unified diff stdout) ----
 
 type batchFile struct {
 	display      string
@@ -2494,7 +2480,6 @@ func runBatch(payload interface{}, cliDryRun, cliNoBackup, cliNoFsync, cliDiff, 
 			bc.renames = append(bc.renames, &renameRec{f, dst})
 		}
 	}
-	// Final JSON parse-check per touched .json file.
 	for _, key := range bc.order {
 		f := bc.files[key]
 		if !f.touched {

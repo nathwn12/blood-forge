@@ -11,17 +11,13 @@ import (
 	"unicode/utf8"
 )
 
-// ---- Core regex (v6) ----
-
 type replToken struct {
-	kind  string // "lit", "group", "name"
+	kind  string
 	lit   string
 	group int
 	name  string
 }
 
-// regexUnsupportedConstruct names the first RE2-unsupported construct in
-// pattern (outside character classes), or "" when none is found.
 func regexUnsupportedConstruct(pattern string) string {
 	inClass := false
 	for i := 0; i < len(pattern); i++ {
@@ -54,13 +50,9 @@ func regexUnsupportedConstruct(pattern string) string {
 	return ""
 }
 
-// compileRegexRE compiles pattern for RE2, refusing unsupported constructs
-// with an "unsupported regex construct: NAME" error.
 var regexCacheMu sync.Mutex
 var regexCache = map[string]*regexp.Regexp{}
 
-// compileRegexCached compiles with a small bounded cache; patterns repeat
-// across batch/serve ops and RE2 compilation dominates tiny regex ops.
 func compileRegexCached(pattern string) (*regexp.Regexp, error) {
 	regexCacheMu.Lock()
 	defer regexCacheMu.Unlock()
@@ -90,8 +82,6 @@ func compileRegexRE(pattern string) (*regexp.Regexp, *xerr) {
 	return rx, nil
 }
 
-// parseReplTokens validates a replacement string against rx and splits it
-// into literal/group tokens. Supported: \\, \1..\9, \g<name>, \g<N>.
 func parseReplTokens(repl string, rx *regexp.Regexp) ([]replToken, *xerr) {
 	var tokens []replToken
 	var lit strings.Builder
@@ -173,8 +163,6 @@ func parseReplTokens(repl string, rx *regexp.Regexp) ([]replToken, *xerr) {
 	return tokens, nil
 }
 
-// applyRegex mirrors the Python apply_regex: count guard over matches,
-// REPL group refs expanded from each match.
 func applyRegex(text, pattern, repl, kind string, n int64, nl string) (string, int, *xerr) {
 	if pattern == "" {
 		return "", 0, opErr("regex: pattern must not be empty")

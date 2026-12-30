@@ -1,12 +1,5 @@
 namespace editblood
 
-// editblood: BOM-proof atomic editor (edit-gauntlet SPEC, Blood 0.0.22).
-// Commands: replace, set (json-set), batch, read, grep, hash, check,
-// write, append, strip-bom, serve (JSONL). Stdlib only.
-
-
-// ---- CLI ----
-
 pub fn all_args() -> Vec<str> needs { std.sys.Env } {
     let out: Vec<str> = Vec.new()
     loop (i: u64 = 0u64) {
@@ -132,7 +125,6 @@ fn hash_from_opts(opts: Map<str, str>) -> str {
     ""
 }
 
-
 fn run_cli_plain(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { Oops } {
     if argv.len() == 0u64 {
         err_line("usage: editblood <replace|regex|glob|set|toml-set|env-set|batch|read|grep|hash|check|write|append|delete|rename|strip-bom|serve> ...")
@@ -216,13 +208,6 @@ fn exit_of(r: Result<u8, Oops>) -> u8 needs { std.sys.Stdio } {
     }
 }
 
-// ---- per-tool gate (sequential-homes split) ----
-// One entry per tool lives in blood/edit-<tool>.blood (namespace
-// editblood.<tool>, pub fn main -> editblood.run_tool). The gate refuses
-// foreign subcommands, no args, and unknown commands rc2 naming only this
-// tool's own commands, mirroring rust/src/lib.rs main_for. serve/exec belong
-// to no per-tool surface (SPEC sec.8 is not a per-tool contract).
-
 fn tool_prog(tool: str) -> str {
     if tool == "read" { return "editblood-read" }
     if tool == "write" { return "editblood-write" }
@@ -287,6 +272,26 @@ fn usage_for(tool: str) -> str {
     s
 }
 
+fn cmd_usage_for(tool: str, cmd: str) -> str {
+    let prog: str = tool_prog(tool)
+    if cmd == "read" { return "usage: ${prog} read FILE [--head=N | --tail=N | --lines=A-B] [--full]" }
+    if cmd == "check" { return "usage: ${prog} check FILE..." }
+    if cmd == "hash" { return "usage: ${prog} hash FILE..." }
+    if cmd == "strip-bom" { return "usage: ${prog} strip-bom FILE..." }
+    if cmd == "write" { return "usage: ${prog} write FILE --text S | --from FILE" }
+    if cmd == "append" { return "usage: ${prog} append FILE --text S | --from FILE" }
+    if cmd == "replace" { return "usage: ${prog} replace FILE OLD NEW [--count=SPEC] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]" }
+    if cmd == "set" || cmd == "json-set" { return "usage: ${prog} json-set FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--no-backup]" }
+    if cmd == "toml-set" { return "usage: ${prog} toml-set FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--no-backup]" }
+    if cmd == "env-set" { return "usage: ${prog} env-set FILE KEY VALUE [--type=auto|str|int|bool|float] [--hash=PREFIX] [--no-backup]" }
+    if cmd == "delete" { return "usage: ${prog} delete FILE [--no-backup] [--hash=PREFIX]" }
+    if cmd == "rename" { return "usage: ${prog} rename FROM TO [--hash=PREFIX]" }
+    if cmd == "batch" { return "usage: ${prog} batch [--dry-run] [--no-diff] [--full] [--no-backup] [--no-fsync] --ops FILE-or--" }
+    if cmd == "grep" { return "usage: ${prog} grep PATTERN FILE... [-i] [--max=N] [--glob=PATTERN] [--full]" }
+    if cmd == "regex" { return "usage: ${prog} regex FILE PATTERN REPL [--count=SPEC] [--hash=PREFIX] [--dry-run] [--no-backup] [--no-fsync]" }
+    if cmd == "glob" { return "usage: ${prog} glob PATTERN... [--root=DIR]" }
+    "usage: ${prog} ${cmd}"
+}
 pub fn run_tool(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } {
     let prog: str = tool_prog(tool)
     let cmds: Vec<str> = tool_cmds(tool)
@@ -306,6 +311,13 @@ pub fn run_tool(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks
     if !allowed {
         err_line("${prog}: error: argument op: invalid choice: '${sub}' (choose from ${join_cmds(cmds, true)})")
         return 2u8
+    }
+    if args.len() > 1u64 {
+        let tail0: str = args[1u64].clone()
+        if tail0 == "-h" || tail0 == "--help" {
+            out_str(cmd_usage_for(tool, sub.clone()))
+            return 0u8
+        }
     }
     let ldir: LockCtx = lock_ctx_init(lock_dir_from_env())
     if sub == "batch" {

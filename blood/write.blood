@@ -1,6 +1,5 @@
 namespace editblood
 
-// count spec: kind 0=any 1=eq 2=min, n as i64
 fn parse_count_spec(spec: str) -> (u8, i64) fails { Oops } {
     let s: str = trim_owned(spec)
     if s.len() == 0u64 {
@@ -68,8 +67,6 @@ fn apply_replace_text(text: str, old: str, new: str, spec: (u8, i64)) -> (str, u
     if old.len() == 0u64 {
         fail Oops { msg: "replace: old must not be empty" }
     }
-    // Single pass: count while building (non-overlapping, same advance as
-    // count_sub + replace_all_bytes previously), guard checked after.
     let hay: [u8] = text
     let ned: [u8] = old
     let rep: [u8] = new
@@ -777,9 +774,6 @@ fn jvalue_end(b: [u8], i0: u64) -> Option<u64> {
     .Some(j)
 }
 
-// Locate the raw value span for dotted keys in JSON/JSONC text. The scanner
-// skips strings, escapes and // + /* */ comments, so spans and key matches
-// are never fooled by comment or string contents. Last duplicate key wins.
 fn json_find_span(text: str, keys: Vec<str>) -> Option<(u64, u64)> {
     let b: [u8] = text
     let n: u64 = b.len()
@@ -908,7 +902,6 @@ fn apply_json_set(text: str, key: str, value: std.json.Value, type_name: str) ->
     out.push("\n")
     to_file_nl(out, dominant_crlf(text))
 }
-
 
 fn frag_text(path: str) -> str needs { std.sys.Fs } fails { Oops } {
     let raw: Vec<u8> = rd_bytes(path)?
@@ -1725,9 +1718,6 @@ fn core_file_op(op: Op, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Clock 
     }
 }
 
-
-// ---- unified diff (LCS, 3 lines of context) ----
-
 @derive(Copy)
 struct DiffOp {
     tag: u8,
@@ -1751,9 +1741,6 @@ fn has_trailing_nl(text: str) -> bool {
     b[b.len() - 1u64] == 10u8
 }
 
-// Per-line flag parallel to split_lines: true when the line's terminator
-// was CRLF. Diffs are LF-terminated with the CR retained on such lines,
-// which is the byte shape git itself emits (and git apply accepts).
 fn line_cr_flags(text: str) -> Vec<bool> {
     let b: [u8] = text
     let n: u64 = b.len()
@@ -2021,7 +2008,6 @@ fn unified_diff(path: str, old: str, new: str, full: bool) -> str {
         ops.push(DiffOp { tag: 1u8, ai: n - 1u64, bj: 0u64 })
         ops.push(DiffOp { tag: 2u8, ai: 0u64, bj: n - 1u64 })
     } else if (n + 1u64) * (m + 1u64) > 16000000u64 {
-        // Trim common prefix/suffix lines first; LCS only the middle.
         let pre: u64 = 0u64
         let lim: u64 = if n < m { n } else { m }
         while pre < lim && a[pre] == b[pre] {
@@ -2229,9 +2215,6 @@ fn creation_diff(path: str, text: str, full: bool) -> str {
     out
 }
 
-
-// ---- batch ----
-
 struct BatchCli {
     ops_source: str = "",
     mode_cli: str = "",
@@ -2340,10 +2323,10 @@ fn batch_apply_one(mut states: Map<str, FileState>, mut order: Vec<str>, mut act
         fail Oops { msg: "missing path/file" }
     }
     op.path = path.clone()
-    if cli.no_backup && !op.has_backup_field {
+    if cli.no_backup {
         op.backup = false
     }
-    if cli.no_fsync && !op.has_sync_field {
+    if cli.no_fsync {
         op.sync = false
     }
     if cli.hash_prefix.len() > 0u64 && op.hash_prefix.len() == 0u64 {
@@ -2392,6 +2375,8 @@ fn batch_apply_one(mut states: Map<str, FileState>, mut order: Vec<str>, mut act
         }
         let dest: str = op.to_path.clone()
         check_op_hash(st.clone(), op.clone())?
+        if !op.backup { st.backup = false }
+        if !op.sync { st.sync = false }
         if dest == path {
             fail Oops { msg: "${dest}: rename destination exists (same as source)" }
         }
@@ -2731,7 +2716,6 @@ fn do_batch_run(run: BatchRun) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     0u8
 }
 
-
 fn strip_bom_one(p: str, ldir: LockCtx) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
@@ -2860,7 +2844,6 @@ fn handle_parsed(v: std.json.Value, t0: u64, cache: std.sync.Mutex<Vec<ReadEntry
         .Some(x) => x,
         .None => std.json.Value.Null,
     }
-    // Ping fast path: identical response without full op extraction.
     match v.get_view("op") {
         .Some(x) => {
             let is_ping: bool = match x {
@@ -2949,9 +2932,6 @@ fn route_line(move line: Vec<u8>, work: std.sync.Channel<Vec<u8>>, cache: std.sy
     }
 }
 
-// The reader task handles synchronous requests inline (no leader polling
-// delay) and dispatches async requests to the worker pool, which blocks
-// on recv and emits under emit_lock as results arrive.
 fn reader_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
     let buf: std.bytes.Bytes = std.bytes.Bytes.new()
     loop {
@@ -3015,7 +2995,6 @@ fn do_serve(ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
     let _e = std.sync.Mutex.into_inner(move emit_lock)
     0u8
 }
-
 
 fn apply_single_opt(op: Op, keep_orig: bool) -> (FileState, u64) needs { std.sys.Fs } fails { Oops } {
     let st: FileState = state_for_opt(op.path, keep_orig)?
@@ -3191,7 +3170,6 @@ fn h_write(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, s
     }
     0u8
 }
-
 
 fn h_strip(args: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Oops } {
     let nargs: u64 = args.len()

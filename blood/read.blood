@@ -28,13 +28,6 @@ fn parse_lines_spec(spec: str, total: u64) -> (u64, u64) fails { Oops } {
     if e0 < s0 { (s0, s0) } else { (s0, e0) }
 }
 
-// ---- streaming windowed read (CLI read fast path) ----
-// Mirrors the other wrappers: an 8KB header guard first, then forward scan
-// stops at the window end (head/lines) or backward segments from EOF (tail).
-// Any doubt (UTF-16 tier, NUL or invalid UTF-8 in the guard, a bad lines
-// spec, any I/O error) returns .None and the caller falls back to the
-// unchanged whole-file core_read, which reproduces the exact old errors.
-
 fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64) needs { std.sys.Fs } {
     let glen: u64 = if size < 8192u64 { size } else { 8192u64 }
     let gb: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -59,8 +52,6 @@ fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64) needs { std.sys.Fs }
 }
 
 fn stream_fwd_window(op: Op) -> (bool, u64, u64, bool) {
-    // (ok, w0, w1, bounded): 0-based half-open line window, mirroring
-    // parse_lines_spec clamping without needing the total line count.
     if op.has_head {
         let h: u64 = if op.head <= 0i64 { 0u64 } else { op.head.to_u64() }
         return (true, 0u64, h, true)
@@ -390,8 +381,6 @@ struct LitPat {
     ascii_only: bool,
 }
 
-// A compiled program that is exactly [Bol?] Ch* [Eol?] Match is a literal
-// substring search; everything else stays on the general VM below.
 fn literal_of(rx: Regex) -> Option<LitPat> {
     let n: u64 = rx.prog.len()
     if n == 0u64 { return .None }
@@ -556,8 +545,6 @@ fn next_line_after_b(b: [u8], je: u64, n: u64) -> u64 {
     je + 1u64
 }
 
-// Byte-level literal-line scan mirroring split_lines segmentation; only hit
-// lines are materialized as strings.
 fn grep_lit_scan(raw: Vec<u8>, start0: u64, p: str, ned: Vec<u8>, fold: bool, bol: bool, eol: bool, has_cap: bool, cap: u64, count0: u64, full: bool) -> (str, u64, bool) {
     let b: [u8] = raw
     let n: u64 = b.len()
@@ -651,8 +638,6 @@ fn pre_has_break(pre: Vec<u8>) -> bool {
     std.bytes.find_byte(b, 0u64, b.len(), 10u8) < b.len() || std.bytes.find_byte(b, 0u64, b.len(), 13u8) < b.len()
 }
 
-// Whole-content literal-prefix scan for regex grep (Utf8 tier): find prefix
-// hits in raw bytes, materialize only candidate lines, verify with re_search.
 fn grep_pre_scan(raw: Vec<u8>, start0: u64, p: str, rx: Regex, pre: Vec<u8>, has_cap: bool, cap: u64, count0: u64, full: bool) -> (str, u64, bool) {
     let b: [u8] = raw
     let n: u64 = b.len()
@@ -701,9 +686,6 @@ fn grep_pre_scan(raw: Vec<u8>, start0: u64, p: str, rx: Regex, pre: Vec<u8>, has
     }
     (frag, count, truncated)
 }
-
-
-// ---- serve ----
 
 struct ReadEntry {
     key: str,
@@ -797,10 +779,6 @@ fn count_lines_b(b: [u8], start0: u64) -> u64 {
     total
 }
 
-// Serve-read miss fast path on already-read raw bytes (UTF-8 tier, windowed
-// reads only): whole-file sha plus a byte-scan line count, with only the
-// requested window decoded. Any other tier or doubt returns .None and the
-// caller falls back to core_read, which reproduces the exact old behavior.
 fn serve_read_fast(raw: Vec<u8>, op: Op) -> Option<(str, str, u64, u64)> {
     let enc: EncKind = sniff_enc(raw)
     if !(enc is EncKind.Utf8) { return .None }
@@ -917,7 +895,6 @@ fn serve_read(op: Op, cache: std.sync.Mutex<Vec<ReadEntry>>) -> str needs { std.
     out
 }
 
-
 fn h_read(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
     let (pos, opts, bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, ["--head", "--tail", "--lines"], ["--full"], 1u64, 1u64)?
     if pos.len() != 1u64 {
@@ -963,7 +940,6 @@ fn h_read(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops
     }
     0u8
 }
-
 
 fn h_grep(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
     let nargs: u64 = args.len()

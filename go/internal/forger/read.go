@@ -11,8 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-// ---- Slice helpers with Python semantics ----
-
 func pySlice(ls []string, start, end int64) []string {
 	L := int64(len(ls))
 	if end < 0 {
@@ -122,8 +120,6 @@ func elideLine(s string) string {
 	return string(r[:200]) + fmt.Sprintf("...[+%d chars]", len(r)-200)
 }
 
-// ---- Core read / grep / hash / check ----
-
 func coreRead(path string, headV, tailV, linesV interface{}, full bool) (string, *xerr) {
 	if out, handled := streamCoreRead(path, headV, tailV, linesV, full); handled {
 		return out, nil
@@ -139,8 +135,6 @@ func coreRead(path string, headV, tailV, linesV interface{}, full bool) (string,
 	return sliceReadText(text, headV, tailV, linesV, full)
 }
 
-// ---- Streaming windowed read (UTF-8 tier only) ----
-//
 // Windowed reads (head / positive lines range / tail) stream or seek so cost
 // is proportional to the window, not the file. Any file outside the plain
 // UTF-8 tier (UTF-16, Latin-1, binary) or with invalid UTF-8 inside the
@@ -154,8 +148,6 @@ type streamLineScanner struct {
 	exhausted bool
 }
 
-// next returns the next line without its boundary, with the same boundary
-// set as splitlinesPy. ok is false at end of input.
 func (s *streamLineScanner) next() (string, bool) {
 	if s.exhausted {
 		return "", false
@@ -206,9 +198,6 @@ func (s *streamLineScanner) next() (string, bool) {
 	}
 }
 
-// streamHeaderOK reads the 8KB guard/sniff header and reports the BOM strip
-// length when the file is plain UTF-8 tier with no NUL in the header.
-// ok=false means the caller must fall back to the whole-file path.
 func streamHeaderOK(f *os.File) (int64, bool) {
 	hdr := make([]byte, 8192)
 	n, _ := io.ReadFull(f, hdr)
@@ -231,8 +220,6 @@ func streamHeaderOK(f *os.File) (int64, bool) {
 	return strip, true
 }
 
-// streamLinesWindow parses a positive, fully-bounded lines window (1-based
-// inclusive). ok=false means fall back (unbounded/negative/exotic forms).
 func streamLinesWindow(linesV interface{}) (int64, int64, bool) {
 	if s, ok := linesV.(string); ok {
 		idx := strings.Index(s, "-")
@@ -404,11 +391,6 @@ func streamCoreRead(path string, headV, tailV, linesV interface{}, full bool) (s
 	return strings.Join(out, "\n") + "\n", true
 }
 
-// scanPlain counts line breaks in seg and reports whether every byte is
-// printable ASCII plus \n, \r and \t. Such bytes are valid UTF-8 and hold no
-// exotic break, so windowed reads touching only them need no UTF-8 or
-// break-class scan. A trailing \r counts as a break; callers carry the CRLF
-// continuation across chunk boundaries.
 func scanPlain(seg []byte) (int, bool) {
 	breaks := 0
 	i := 0
@@ -469,7 +451,6 @@ func streamReadWindowChunked(f *os.File, strip, start1, end1 int64, full bool) (
 	buf := make([]byte, 1<<20)
 	skip := start1 - 1
 	prevCR := false
-	// Phase 1: scan forward to the start line without retaining bytes.
 	for skip > 0 {
 		n, rerr := f.Read(buf)
 		if n > 0 {
@@ -486,8 +467,6 @@ func streamReadWindowChunked(f *os.File, strip, start1, end1 int64, full bool) (
 				if int64(cnt) >= skip {
 					off := offsetAfterBreaksNL(seg, int(skip))
 					if off == len(seg) && seg[len(seg)-1] == '\r' {
-						// The matched break ends on CR at the chunk edge; a
-						// following LF belongs to the same break.
 						var one [1]byte
 						m, _ := f.Read(one[:])
 						if m == 1 && one[0] != '\n' {
@@ -515,7 +494,6 @@ func streamReadWindowChunked(f *os.File, strip, start1, end1 int64, full bool) (
 	if skip > 0 {
 		return "", true
 	}
-	// Phase 2: collect just the requested lines.
 	want := end1 - start1 + 1
 	if want <= 0 {
 		return "", true

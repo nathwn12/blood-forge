@@ -562,7 +562,6 @@ fn core_grep(pattern: str, files: Vec<str>, ignore_case: bool, maxv: i64, full: 
     (out, count, truncated, skipped)
 }
 
-
 fn core_run(op: Op) -> str needs { std.sys.Process } fails { Oops } {
     let cmd: std.sys.Command = if op.has_argv && op.argv.len() > 0u64 {
         let c: std.sys.Command = std.sys.command(op.argv[0u64])
@@ -586,11 +585,6 @@ fn core_run(op: Op) -> str needs { std.sys.Process } fails { Oops } {
         let ns: u64 = (op.timeout_sec * 1000000000.0).to_u64()
         std.sys.timeout(mut cmd, ns)
     }
-    // Detached spawn_io skips the Job Object + IOCP association the default
-    // run_status path pays per child (~15ms on Windows measured); captured
-    // output, exit status, cwd, timeout, and DEVNULL/pipe stdin are unchanged.
-    // The cmd-string (PowerShell) path keeps the job path below: a detached
-    // PowerShell child produces no captured output (measured regression).
     let use_detached: bool = op.has_argv && op.argv.len() > 0u64
     let output: std.sys.Output = if use_detached {
         let opts: std.sys.SpawnOptions = std.sys.SpawnOptions {
@@ -652,7 +646,6 @@ fn core_run(op: Op) -> str needs { std.sys.Process } fails { Oops } {
     }
     if trimmed.len() == 0u64 { "exit 0 (no output)" } else { out }
 }
-
 
 fn h_glob(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
     let nargs: u64 = args.len()

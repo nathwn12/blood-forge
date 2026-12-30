@@ -10,7 +10,6 @@ pub(crate) type Res<T> = Result<T, String>;
 
 pub(crate) const BOM: &[u8] = b"\xef\xbb\xbf";
 
-// ---------------- SHA-256 (hand-rolled; deps are serde + serde_json only) ----------------
 pub(crate) const K256: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -192,7 +191,6 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-// ---------------- cross-process target locks ----------------
 // Read-modify-write on a target file is serialized across processes with an
 // OS-released lock: Windows LockFileEx byte lock (Unix flock fallback) on a
 // sidecar under %TEMP%\\forgers-locks keyed by sha256 of the canonical
@@ -295,8 +293,6 @@ pub(crate) fn lock_byte(file: &std::fs::File, offset: u64) -> std::io::Result<()
         offset_high: (offset >> 32) as u32,
         h_event: std::ptr::null_mut(),
     };
-    // Blocking exclusive lock on the target's byte; released by Drop or by
-    // the OS when this process exits or is killed.
     let ok = unsafe {
         LockFileEx(file.as_raw_handle() as *mut std::ffi::c_void, 0x2, 0, 1, 0, &mut ov)
     };
@@ -428,7 +424,6 @@ pub(crate) fn acquire_locks<'a, I: IntoIterator<Item = &'a str>>(paths: I) -> Re
     Ok(MultiLock { locks })
 }
 
-// ---------------- text / file helpers ----------------
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Enc {
     Utf8,
@@ -556,8 +551,6 @@ pub(crate) fn encode_text(text: &str, enc: Enc) -> Res<Vec<u8>> {
 }
 
 pub(crate) fn validate_encodable(text: &str, enc: Enc, path: &str) -> Res<()> {
-    // UTF-8/UTF-16 encodings cannot fail; only Latin-1 needs the check
-    // (avoids a full encode copy on every mutating op).
     if enc == Enc::Latin1 {
         for ch in text.chars() {
             if ch as u32 > 0xFF {
@@ -652,7 +645,6 @@ pub(crate) fn guard_hash(path: &str, raw: &[u8], cur_text: Option<&str>, enc: En
     Ok(())
 }
 
-// ---------------- count guard + replace ----------------
 #[derive(Clone, Debug)]
 pub(crate) enum CountSpec {
     Any,
@@ -701,7 +693,6 @@ pub(crate) fn push_diff_line(out: &mut String, line: &str, full: bool) {
     out.push_str(&format!("...[+{} chars]", count - 200));
 }
 
-// ---------------- unified diff (hand-rolled LCS) ----------------
 pub(crate) fn format_range(start0: usize, count: usize) -> String {
     let beginning = start0 + 1;
     if count == 1 {
@@ -739,7 +730,6 @@ pub(crate) fn unified_diff(path: &str, old: &str, new: &str, full: bool) -> Stri
     let ctx_marker = |ai: usize, bi: usize| -> bool {
         (old_no_nl && ai + 1 == a_len) || (new_no_nl && bi + 1 == b_len)
     };
-    // Trim common prefix/suffix lines first: identical ' ' ops, LCS only on the middle.
     let mut pre = 0usize;
     while pre < a.len().min(b.len()) && lines_eq(pre, pre) {
         pre += 1;
@@ -752,7 +742,6 @@ pub(crate) fn unified_diff(path: &str, old: &str, new: &str, full: bool) -> Stri
     }
     let a_mid = &a[pre..a.len() - suf];
     let b_mid = &b[pre..b.len() - suf];
-    // ops: (tag, line, no-nl-marker-after) tag in ' ', '-', '+'
     let mut ops: Vec<(char, &str, bool)> = Vec::new();
     for k in 0..pre {
         ops.push((' ', a[k], ctx_marker(k, k)));
@@ -817,7 +806,6 @@ pub(crate) fn unified_diff(path: &str, old: &str, new: &str, full: bool) -> Stri
     if change_idx.is_empty() {
         return String::new();
     }
-    // group changes into hunks (merge when gap of equal ops <= 2*ctx)
     let mut hunks: Vec<(usize, usize)> = Vec::new(); // (start_op, end_op_exclusive)
     let mut h_start = change_idx[0].saturating_sub(ctx);
     let mut h_last_change = change_idx[0];
@@ -831,7 +819,6 @@ pub(crate) fn unified_diff(path: &str, old: &str, new: &str, full: bool) -> Stri
         }
     }
     hunks.push((h_start, (h_last_change + ctx + 1).min(ops.len())));
-    // prefix counts of old/new lines consumed before each op index
     let mut old_before = vec![0usize; ops.len() + 1];
     let mut new_before = vec![0usize; ops.len() + 1];
     for (i, (t, _, _)) in ops.iter().enumerate() {
@@ -850,11 +837,7 @@ pub(crate) fn unified_diff(path: &str, old: &str, new: &str, full: bool) -> Stri
         ));
         for (t, line, marker) in &ops[s..e] {
             out.push(*t);
-            // Content lines only (the ---/+++/@@ headers above are never
-            // elided): cap at 200 unicode scalars unless opted out.
             push_diff_line(&mut out, line, full);
-            // A final line without a newline terminates with LF (and so
-            // does its marker) even in CRLF patches, matching git diff.
             let term = if *marker { "\n" } else { nl };
             out.push_str(term);
             if *marker {
@@ -919,7 +902,6 @@ pub(crate) fn creation_diff(path: &str, new: &str, full: bool, nl: &str) -> Stri
     out
 }
 
-// ---------------- CLI argument parsing ----------------
 pub(crate) struct Parsed {
     pub(crate) pos: Vec<String>,
     pub(crate) flags: HashMap<String, Option<String>>,
@@ -985,8 +967,6 @@ pub(crate) fn parse_cli(
             } else if bool_flags.contains(&name) {
                 flags.insert(name.to_string(), Some(String::new()));
             } else if name != "help" && pos.len() < literal_slots {
-                // v6.1 arity-literal: unknown dash token fills an open
-                // required positional slot verbatim.
                 pos.push(tok.clone());
             } else {
                 return Err(format!("unknown flag --{name}"));
@@ -995,7 +975,6 @@ pub(crate) fn parse_cli(
             continue;
         }
         if tok.starts_with('-') && tok.len() > 1 && tok != "-" {
-            // short flags: only -i carries meaning in this tool
             let chars: Vec<char> = tok[1..].chars().collect();
             let known = bool_flags.contains(&"ignore-case") && chars.iter().all(|c| *c == 'i');
             if known {

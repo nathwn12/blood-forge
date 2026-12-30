@@ -7,8 +7,6 @@ use crate::read::*;
 use crate::write::*;
 use crate::glob::*;
 
-// ---------------- small regex engine for grep (no regex crate allowed) ----------------
-// Boolean search semantics only (grep needs match / no-match, no captures).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ClassKind {
     Digit,
@@ -117,8 +115,6 @@ impl RxParser {
                 },
                 _ => break,
             };
-            // lazy '?' or possessive '+' suffix directly follows the quantifier;
-            // record it (boolean grep ignores both, the capture matcher needs lazy)
             let (lazy, possessive) = match self.peek() {
                 Some('?') => {
                     self.bump();
@@ -136,7 +132,6 @@ impl RxParser {
     }
 
     pub(crate) fn try_brace_quantifier(&mut self) -> Option<(u32, Option<u32>)> {
-        // at '{'; parse {n} {n,} {n,m}; on any failure treat '{' as a literal (no quantifier)
         let save = self.pos;
         self.bump();
         let mut a = String::new();
@@ -180,7 +175,6 @@ impl RxParser {
                 let mut is_capture = true;
                 let mut cap_name: Option<String> = None;
                 if self.peek() == Some('?') {
-                    // (?...) extensions
                     let save = self.pos;
                     self.bump();
                     match self.peek() {
@@ -199,7 +193,6 @@ impl RxParser {
                             is_capture = false;
                         }
                         Some('<') => {
-                            // (?<=...) (?<!...) lookbehind, or (?<name>...) named group
                             self.bump();
                             match self.peek() {
                                 Some('=') | Some('!') => {
@@ -244,13 +237,10 @@ impl RxParser {
                             return Err("unsupported regex construct: conditional group".to_string());
                         }
                         _ => {
-                            // inline flags like (?i) or (?i:...) : skip to ':' or ')'
                             while matches!(self.peek(), Some(ch) if ch.is_ascii_alphabetic() || ch == '-') {
                                 self.bump();
                             }
                             if self.eat(':') {
-                                // scoped flags: contents parse as a non-capturing group;
-                                // flag semantics ignored (case folding is global)
                                 is_capture = false;
                             } else if self.eat(')') {
                                 return Ok(Node::Group {
@@ -264,7 +254,6 @@ impl RxParser {
                         }
                     }
                 }
-                // capture numbering follows opening-paren order
                 let index = if is_capture && lookahead.is_none() && lookbehind.is_none() {
                     self.ngroups += 1;
                     let idx = self.ngroups;
@@ -361,7 +350,6 @@ impl RxParser {
                 break;
             }
             first = false;
-            // one class element: either a \kind, an escaped char, or a plain char
             let lo: Option<char> = if c == '\\' {
                 let e = self
                     .bump()
@@ -560,8 +548,6 @@ pub(crate) fn node_ends(node: &Node, txt: &[char], pos: usize, icase: bool) -> B
                     break;
                 }
                 if !seen.insert(frontier.clone()) {
-                    // zero-width cycle: same positions recur forever; if min is
-                    // reachable by cycling, frontier positions are valid ends
                     if max.is_none() || count < *min {
                         out.extend(frontier.iter().copied());
                     }
@@ -592,9 +578,6 @@ pub(crate) fn rx_search(rx: &Rx, line: &str, icase: bool) -> bool {
     false
 }
 
-// ---------------- capture-aware matcher (regex replace, v6) ----------------
-// Priority-ordered ends: alternation left-to-right, greedy/lazy repeats per
-// their marker; a sequence fold preserves lexicographic backtracking order.
 pub(crate) type Caps = std::rc::Rc<Vec<Option<(usize, usize)>>>;
 
 pub(crate) fn dedup_states(states: Vec<(usize, Caps)>) -> Vec<(usize, Caps)> {
@@ -657,8 +640,6 @@ pub(crate) fn node_ends_cap(node: &Node, txt: &[char], pos: usize, caps: &Caps) 
             }
         }
         Node::End => {
-            // Python `$` (no MULTILINE): end of text, or just before a final
-            // newline at the end of the text.
             let at_end = pos == txt.len()
                 || (pos + 1 == txt.len() && txt[pos] == '\n')
                 || (pos + 2 == txt.len() && txt[pos] == '\r' && txt[pos + 1] == '\n');
@@ -728,8 +709,6 @@ pub(crate) fn node_ends_cap(node: &Node, txt: &[char], pos: usize, caps: &Caps) 
                 Some(mx) => *mx as usize,
                 None => (txt.len() + *min as usize + 2).max(*min as usize),
             };
-            // levels[k] = states after exactly k repetitions; a zero-width
-            // repetition is kept for that level but never expanded further.
             let mut levels: Vec<Vec<(usize, Caps)>> = vec![vec![(pos, caps.clone())]];
             let mut dead: Vec<Vec<bool>> = vec![vec![false]];
             for k in 0..limit {
@@ -913,10 +892,6 @@ pub(crate) fn rx_prefix_literals(rx: &Rx) -> Option<Vec<String>> {
     Some(out)
 }
 
-// Fast path for linear ASCII patterns: deterministic single-char steps plus
-// greedy/lazy single-char repeats, compiled to a small backtracking bytecode
-// VM over the UTF-8 bytes. Any construct outside that subset falls back to
-// the generic capture matcher below, so semantics stay identical.
 #[derive(Clone, Copy)]
 pub(crate) enum FInst {
     Char(u8),

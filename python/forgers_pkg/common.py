@@ -1,21 +1,7 @@
 #!/usr/bin/env python3
-"""BOM-proof atomic editor (edit-gauntlet SPEC implementation, Python).
 
-Guarantees: UTF-8 output without BOM (reading strips BOM), per-file
-newline preservation, atomic writes (temp file in same directory +
-rename, no temp leftovers), .pre-edit.bak backups unless disabled,
-JSON parse-check before any write, count and hash guards that leave
-the target byte-identical on failure. Batch validates every op in
-memory first (all-or-nothing across files) and prints a unified diff
-per changed file. Serve is JSONL on stdin/stdout (async pool allowed).
-"""
 import os
 import sys
-
-# Heavy stdlib modules (argparse, difflib, hashlib, json, re, tempfile) are
-# imported lazily inside the branches that need them: measured on this host,
-# importing all of them at startup cost tens of ms per cold invocation
-# (tempfile alone measured ~27ms over the `python -c pass` floor).
 
 ENC = "utf-8"
 BOM = b"\xef\xbb\xbf"
@@ -23,14 +9,11 @@ _UTF16_LE_BOM = b"\xff\xfe"
 _UTF16_BE_BOM = b"\xfe\xff"
 WRITE_OPS = ("replace", "json-set", "write", "append", "toml-set", "env-set", "regex")
 
-
 class OpError(Exception):
     pass
 
-
 class _CliError(Exception):
-    """Command-line parse failure: main() reports it via fail() (rc 2)."""
-
+    pass
 
 def sniff_encoding(raw):
     if raw.startswith(_UTF16_LE_BOM):
@@ -47,10 +30,8 @@ def sniff_encoding(raw):
         return "latin-1"
     return "utf-8"
 
-
 def has_bom(raw):
     return raw.startswith(BOM) or raw.startswith(_UTF16_LE_BOM) or raw.startswith(_UTF16_BE_BOM)
-
 
 def decode_raw(raw, enc=None):
     if enc is None:
@@ -66,7 +47,6 @@ def decode_raw(raw, enc=None):
     body = raw[len(BOM):] if raw.startswith(BOM) else raw
     return body.decode("utf-8"), enc
 
-
 def _clean_decode_msg(exc):
     enc = str(getattr(exc, "encoding", "") or "").lower()
     if enc.startswith("latin"):
@@ -75,11 +55,8 @@ def _clean_decode_msg(exc):
         return "cannot decode as utf-16 text"
     return "cannot decode as utf-8 text"
 
-
 def decode_once(raw):
-    """Single-decode sniff+decode: (text, enc). Raises UnicodeDecodeError
-    exactly where sniff_encoding reports utf-8/utf-16 and decode_raw
-    would fail (BOM8-invalid body, NUL8k-invalid, truncated UTF-16)."""
+
     if raw.startswith(_UTF16_LE_BOM):
         return raw[len(_UTF16_LE_BOM):].decode("utf-16-le"), "utf-16-le"
     if raw.startswith(_UTF16_BE_BOM):
@@ -93,19 +70,16 @@ def decode_once(raw):
             raise
         return raw.decode("latin-1"), "latin-1"
 
-
 def _decode_fail_msg(raw, path):
     if raw.startswith(_UTF16_LE_BOM) or raw.startswith(_UTF16_BE_BOM):
         return f"{path}: cannot decode as utf-16 text"
     return f"{path}: cannot decode as utf-8 text"
-
 
 def decode_strict(raw, path):
     try:
         return decode_once(raw)
     except UnicodeDecodeError:
         raise OpError(_decode_fail_msg(raw, path))
-
 
 def encode_text(text, enc):
     if text.startswith("\ufeff"):
@@ -121,7 +95,6 @@ def encode_text(text, enc):
             raise OpError("cannot encode as latin-1 text")
     return text.encode("utf-8")
 
-
 def decode_clean(raw, path):
     try:
         text, enc = decode_once(raw)
@@ -135,17 +108,14 @@ def decode_clean(raw, path):
         raise OpError(f"{path}: binary file (refusing to decode as text)")
     return text, enc
 
-
 def read_text(path):
     with open(path, "rb") as fh:
         raw = fh.read()
     text, _enc = decode_strict(raw, path)
     return text, raw
 
-
 def dominant_nl(text):
-    # Equivalent to '"\r\n" in text' but the find("\r") scan is much
-    # faster on multi-MB text; step across rare lone CRs.
+
     i = text.find("\r")
     while i >= 0:
         if text[i + 1:i + 2] == "\n":
@@ -153,14 +123,11 @@ def dominant_nl(text):
         i = text.find("\r", i + 1)
     return "\n"
 
-
 def to_file_nl(fragment, nl):
     f = fragment.replace("\r\n", "\n").replace("\r", "\n")
     return f.replace("\n", nl) if nl == "\r\n" else f
 
-
 _sha256_impl = None
-
 
 def sha256_hex(raw):
     global _sha256_impl
@@ -174,12 +141,10 @@ def sha256_hex(raw):
         _sha256_impl = _f
     return _sha256_impl(raw).hexdigest()
 
-
 _LOCK_THREAD_LOCKS = {}
 _LOCK_THREAD_GUARD = None
 _LOCK_MOD = None
 _LOCK_DIR_READY = False
-
 
 def _lock_dir():
     base = os.environ.get("TEMP") or os.environ.get("TMP") or os.environ.get("TMPDIR")
@@ -187,9 +152,7 @@ def _lock_dir():
         base = "/tmp" if os.name != "nt" else os.path.abspath(".")
     return os.path.join(base, "forgers-locks")
 
-
 _LOCK_SHA = None
-
 
 def _lock_key(path):
     global _LOCK_SHA
@@ -208,10 +171,8 @@ def _lock_key(path):
             _LOCK_SHA = sha256_hex
     return _LOCK_SHA(raw)
 
-
 def _lock_offset(key):
     return int(key[:12], 16) + 1
-
 
 def _lock_file():
     global _LOCK_DIR_READY
@@ -220,7 +181,6 @@ def _lock_file():
         os.makedirs(d, exist_ok=True)
         _LOCK_DIR_READY = True
     return os.path.join(d, "targets.lock")
-
 
 def _os_lock(fd, key):
     global _LOCK_MOD
@@ -254,7 +214,6 @@ def _os_lock(fd, key):
     else:
         mod.lockf(fd, mod.LOCK_EX, 1, off)
 
-
 def _os_unlock(fd, key):
     mod = _LOCK_MOD
     if mod is None:
@@ -266,18 +225,7 @@ def _os_unlock(fd, key):
     else:
         mod.lockf(fd, mod.LOCK_UN, 1, off)
 
-
 class _PathLocks:
-    """Cross-process exclusive locks serializing read-modify-write per target.
-
-    Each target maps to one byte of a shared lock file under
-    %TEMP%/forgers-locks at offset (first 48 bits of sha256 of the
-    normcased absolute target path) + 1, held with an OS byte-range lock.
-    The OS drops the lock when the process exits or is killed, so no stale
-    lock can remain. Multiple paths are acquired in sorted key order (no
-    deadlock); threads inside one process take a per-key mutex first because
-    Windows locks are per-process.
-    """
 
     __slots__ = ("_keys", "_tls", "_fd", "_locked")
 
@@ -334,10 +282,8 @@ class _PathLocks:
         self._release()
         return False
 
-
 def _mkstemp(dir_path):
-    # tempfile.mkstemp equivalent (same naming scheme) without importing
-    # tempfile, whose import cost ~27ms over the interpreter floor here.
+
     for _ in range(100):
         candidate = os.path.join(dir_path, f".edit-{os.getpid()}-{os.urandom(6).hex()}.tmp")
         try:
@@ -347,13 +293,8 @@ def _mkstemp(dir_path):
         return fd, candidate
     raise OSError("cannot create temp file")
 
-
 def _strip_jsonc(text):
-    """Strict-JSON view of JSONC text: comments removed, trailing commas dropped.
 
-    Strings are copied verbatim (comment markers inside strings survive).
-    Used only to parse-check JSONC; the stored bytes keep their comments.
-    """
     out = []
     i = 0
     n = len(text)
@@ -412,27 +353,17 @@ def _strip_jsonc(text):
             i += 1
     return "".join(out)
 
-
 def frag_text(path):
     with open(path, "rb") as fh:
         raw = fh.read()
     text, _enc = decode_strict(raw, path)
     return text
 
-
 PROG = "edit.py"
 
-
-def fail(msg):
-    print(f"{PROG}: error: {msg}", file=sys.stderr)
-    return 2
-
-
-def _write_stdout(text):
-    # Write LF-terminated bytes directly: sys.stdout text mode on Windows
-    # translates "\n" to CRLF, which makes batch diffs unapplyable by git.
+def _write_stream(stream, text):
     data = text.encode("utf-8") if isinstance(text, str) else text
-    buf = getattr(sys.stdout, "buffer", None)
+    buf = getattr(stream, "buffer", None)
     if buf is not None:
         try:
             buf.write(data)
@@ -440,9 +371,25 @@ def _write_stdout(text):
             return
         except Exception:
             pass
-    sys.stdout.write(data.decode("utf-8") if isinstance(data, (bytes, bytearray)) else text)
-    sys.stdout.flush()
+    stream.write(data.decode("utf-8") if isinstance(data, (bytes, bytearray)) else text)
+    stream.flush()
 
+def _write_stdout(text):
+    _write_stream(sys.stdout, text)
+
+def _write_stderr(text):
+    _write_stream(sys.stderr, text)
+
+def configure_streams():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+        except Exception:
+            pass
+
+def fail(msg):
+    _write_stderr(f"{PROG}: error: {msg}\n")
+    return 2
 
 def parse_count(spec):
     if spec is None:
@@ -458,7 +405,6 @@ def parse_count(spec):
         return ("min", int(s[2:].strip()))
     return ("eq", int(s))
 
-
 def count_ok(found, spec):
     kind, n = spec
     if kind == "any":
@@ -467,13 +413,11 @@ def count_ok(found, spec):
         return found >= n
     return found == n
 
-
 _INT_RE = None
 _FLOAT_RE = None
 
-
 def parse_value(raw, type_name):
-    """SPEC auto: true/false->bool, integer->int, float->float, null->null, else str."""
+
     global _INT_RE, _FLOAT_RE
 
     type_name = type_name or "auto"
@@ -504,7 +448,7 @@ def parse_value(raw, type_name):
         return int(raw)
     if type_name == "float":
         return float(raw)
-    # auto
+
     if low == "true":
         return True
     if low == "false":
@@ -521,7 +465,6 @@ def parse_value(raw, type_name):
     if _FLOAT_RE.match(raw) and ("." in raw or "e" in low):
         return float(raw)
     return raw
-
 
 def _json_path_exists(obj, keys):
     cur = obj
@@ -541,10 +484,8 @@ def _json_path_exists(obj, keys):
             return False
     return True
 
-
 def _json_skip_ws(text, i):
-    # Whitespace plus JSONC comments (// and /* */) between tokens. Strict
-    # JSON contains neither, so this is a no-op for plain JSON spans.
+
     n = len(text)
     while i < n:
         if text[i] in " \t\r\n":
@@ -560,7 +501,6 @@ def _json_skip_ws(text, i):
             continue
         break
     return i
-
 
 def _json_value_end(text, i):
     n = len(text)
@@ -611,14 +551,8 @@ def _json_value_end(text, i):
         j += 1
     return j
 
-
 def _json_find_span(text, keys):
-    """Locate (start,end) of the value for dotted keys in raw JSON text.
 
-    Scanner respects strings/escapes and bracket nesting. For duplicate
-    object keys the last occurrence wins, matching json.loads semantics.
-    Returns None when the path cannot be located in the text.
-    """
     try:
         import json as _json
 
@@ -703,5 +637,3 @@ def _json_find_span(text, keys):
         return None
     except Exception:
         return None
-
-
