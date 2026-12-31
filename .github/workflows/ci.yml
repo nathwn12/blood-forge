@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: build rust tools
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path rust/Cargo.toml
+          New-Item -ItemType Directory -Force rust/dist | Out-Null
+          Copy-Item rust/target/release/editrs-*.exe rust/dist/ -Force
+      - name: rust evals
+        shell: pwsh
+        run: python evals/rust/run_rust_evals.py --quick
+
+  go:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go/go.mod') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+      - name: build go tools
+        shell: pwsh
+        working-directory: go
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          go build -o dist/edit-read.exe ./cmd/edit-read
+          go build -o dist/edit-write.exe ./cmd/edit-write
+          go build -o dist/edit-regex.exe ./cmd/edit-regex
+          go build -o dist/edit-glob.exe ./cmd/edit-glob
+      - name: go evals
+        shell: pwsh
+        run: python evals/go/run_go_evals.py --quick
+
+  python:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: python evals
+        shell: pwsh
+        run: python evals/python/run_python_evals.py --quick
+      - name: adapter smokes
+        shell: pwsh
+        run: |
+          python adapters/codex/smoke_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python adapters/muse/smoke_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python adapters/opencode/smoke_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
