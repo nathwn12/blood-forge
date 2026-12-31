@@ -1,6 +1,8 @@
 # forgers
 
-Forgers gives developers and agents guarded per-ability file editing — `read`, `write`, `regex`, and `glob` — in four implementations (Rust, Go, Blood, and Python) against one frozen contract in [SPEC.md](SPEC.md): a count or hash guard failure refuses the edit and leaves the target unchanged.
+Forgers gives developers and agents guarded per-ability file editing against one frozen contract in [SPEC.md](SPEC.md): a count or hash guard failure refuses the edit and leaves the target unchanged.
+
+It provides `read`, `write`, `regex`, and `glob` in four implementations — Rust, Go, Blood, and Python.
 
 ---
 
@@ -8,7 +10,7 @@ Forgers gives developers and agents guarded per-ability file editing — `read`,
 
 ## Quickstart
 
-From a fresh checkout, with Python on `PATH` (verified with Python 3.15.3 on 2026-12-31). Use a fixture filename that does not already hold work you need — `write` creates or overwrites it and, on `replace`, leaves a backup beside it.
+From a fresh checkout, with Python on `PATH` (verified with Python 3.15.3 in PowerShell 7.7.1 (`pwsh`) on 2026-12-31). Use an unused fixture filename that does not already hold work you need — `write` creates or overwrites it and, on `replace`, leaves a backup beside it.
 
 ```powershell
 python python/edit-write.py write hello.txt --text "hello forgers"
@@ -67,7 +69,7 @@ Errors carry the per-tool prefix (`editpy-write: error: …` style), with one ob
 
 - UTF-8 output without BOM; BOM stripped on read. Encoding tiers round-trip per SPEC: UTF-16LE/BE with BOM preserved, Latin-1 byte-preserving, binary (NUL in the first 8 KB) refused by read/write and skipped by grep.
 - Per-file newline style preserved (CRLF stays CRLF). Writes are atomic per file by default (temp file in the same directory + rename, no leftovers on success or failure), except that a target with more than one hard link is written in place so every linked name sees the new bytes and the inode is preserved (SPEC v4). Backup to `<file>.pre-edit.bak` unless the op sets `backup:false` / `--no-backup`.
-- Count guard `--count=N|>=N|any` (default exact 1) and `--hash=<prefix>` guard: any guard failure exits nonzero (rc2), leaves the target byte-identical, and names the op/index.
+- Count guard `--count=N|>=N|any` (default exact 1) and `--hash=<prefix>` guard: any guard failure exits nonzero (rc2) and leaves the target byte-identical. Batch diagnostics name the failing op/index; a standalone refusal names the file and the guard only.
 - Mutations serialize per target file across processes (OS-released lock keyed by path hash): disjoint edits both land; a stale hash guard after a landed edit fails rc2 instead of clobbering.
 - `batch` validates every op in memory first (including regex compile), and any validation failure writes nothing. That is validation before per-file writes, not a promise of rollback if a process dies during the write phase. Batch diffs are `git apply`-clean for LF, CRLF, and no-trailing-newline shapes when diff lines are not elided; diff lines over 200 chars elide by default, so use `full:true` (payload) or `--full` (CLI) for a fully applyable diff (SPEC v3/v4).
 
@@ -131,15 +133,15 @@ Rust wins 7 of the 8 operations. Go wins only `regex_replace`. Blood wins none, 
 
 ### Honest losses
 
-Full generated results, spreads, and per-op losses: [BENCHMARKS.md](BENCHMARKS.md#honest-losses) (24 rows in the generated table). What they say, bounded to this Windows run:
+Full generated results, spreads, and per-op losses: [BENCHMARKS.md](BENCHMARKS.md#honest-losses) (24 loss bullets in the generated list). What they say, bounded to this Windows run:
 
-- **Python loses every operation, and wins on capability only.** Python's `startup_help` median is 28.518 ms against Rust's 5.921 ms (4.82x) — a measured spawn floor paid before any work happens. Small ops sit close to that floor (for example `read_small` 29.123 vs 6.02 ms, `glob_tree` 48.358 vs 7.573 ms), so startup dominates them; this run does not isolate a cause for the larger ops, where differences beyond the spawn floors are work throughput, not startup alone. Python's edge is regex capability — it is the only engine that accepts pattern backreferences, and one of two (with Rust) that accept lookahead (see the capability table above) — but the timed regex ops deliberately use patterns every engine accepts with identical semantics, so that capability advantage is excluded from the speed comparison.
+- **Python loses every operation, and wins on capability only.** Python's `startup_help` median is 28.518 ms against Rust's 5.921 ms (4.82x) — the median for a complete Python read-tool `--help` process (spawn plus help), not a measured interpreter-only startup time. Small ops sit close to that `--help` median (for example `read_small` 29.123 vs 6.02 ms, `glob_tree` 48.358 vs 7.573 ms), which suggests startup may dominate them; that is a hypothesis, because this run does not isolate interpreter startup. Likewise, differences beyond the `--help` medians on the larger ops may be work throughput rather than startup alone — also a hypothesis in this run, not an isolated measurement. Python's edge is regex capability — it is the only engine that accepts pattern backreferences, and one of two (with Rust) that accept lookahead (see the capability table above) — but the timed regex ops deliberately use patterns every engine accepts with identical semantics, so that capability advantage is excluded from the speed comparison.
 - **Go wins `regex_replace` outright.** Go 75.702 ms; Rust 147.203 ms (loses 1.94x), Blood 157.9 ms (loses 2.09x), Python 143.134 ms (loses 1.89x). If your workload is regex-replace over huge files, Go is the engine to beat. Note the wide spreads on this op in the raw data (e.g. Go min–max 44.745–155.692 ms): treat the exact ratio as noisy, the winner as consistent with prior runs.
 - **Blood wins nothing in this run.** It never beats the best engine; its closest results are `regex_search` (112.442 vs Rust 101.365 ms, 1.11x), `startup_help` (6.611 vs Rust 5.921 ms, 1.12x), and `read_large` (7.691 vs 6.328 ms, 1.22x), and it trails furthest on `regex_replace` (2.09x behind Go) and `write_large` (45.588 vs Rust 22.349 ms, 2.04x).
 
 ### Where forgers is not faster
 
-- Small one-shot ops via the Python shims: you pay ~28.5 ms of interpreter startup before the tool does anything. Use the Rust (or Go/Blood) binaries for latency-sensitive loops; keep Python as the no-build fallback.
+- Small one-shot ops via the Python shims: a complete Python read-tool `--help` process took a 28.518 ms median in this run (spawn plus help; interpreter-only startup was not isolated). Use the Rust (or Go/Blood) binaries for latency-sensitive loops; keep Python as the no-build fallback.
 - `regex_replace` on Rust/Blood/Python (above): the hand/VM/interpreter regex paths lose 1.89x–2.09x to Go's RE2 median.
 
 ## Install
@@ -152,14 +154,14 @@ New-Item -ItemType Directory -Force rust/dist | Out-Null
 Copy-Item rust/target/x86_64-pc-windows-gnu/release/editrs-*.exe rust/dist/ -Force
 ```
 
-Go and Blood builds and their prerequisites (Go 1.27+ on `PATH`, `scripts/build-blood.ps1` for Blood) are in the build table in [evals/README.md](evals/README.md). Python needs no build step. A full sync needs all of them present:
+Go and Blood builds and their prerequisites (Go 1.27+ on `PATH`, `scripts/build-blood.ps1` for Blood) are in the build table in [evals/README.md](evals/README.md). Python needs no build step. A full sync needs all of them present and is separate from first use: the Quickstart above runs from a fresh checkout without it. Run one of these alternatives (verified with PowerShell 7.7.1 (`pwsh`) on 2026-12-31), not both — either the default target or an explicit target directory:
 
 ```powershell
 pwsh -NoProfile -File scripts/install-to-tools.ps1
-pwsh -NoProfile -File scripts/install-to-tools.ps1 -TargetDir <dir>
+pwsh -NoProfile -File scripts/install-to-tools.ps1 -TargetDir "C:\Tools\forgers"
 ```
 
-The script syncs 23 files: the 4 Rust executables from `rust/dist/`, the 4 Go executables from `go/dist/`, the 4 Blood executables from `blood/dist/`, the 4 Python shims from `python/edit-*.py`, and the 7 `python/forgers_pkg/*.py` modules. It defaults to `~/.config/muse/_tools` (override with `-TargetDir`). It preflights before touching the target: any missing or empty source (sole exception: the legitimately empty `forgers_pkg/__init__.py`) refuses with exit 1 and the target untouched, so a partial build refuses rather than half-syncs — and existing installed copies can mask that refusal if you run the installed tools instead of the repo ones. After copying it prints a per-file SHA-256 source==dest table and exits 1 on any mismatch. Reruns are idempotent.
+On a complete checkout, the script syncs 23 files: the 4 Rust executables from `rust/dist/`, the 4 Go executables from `go/dist/`, the 4 Blood executables from `blood/dist/`, the 4 Python shims from `python/edit-*.py`, and the 7 `python/forgers_pkg/*.py` modules present in that checkout. It defaults to `~/.config/muse/_tools` (override with `-TargetDir`). It preflights the explicit executables and shims and the package files it discovers before touching the target: any missing or empty discovered source (sole exception: the legitimately empty `forgers_pkg/__init__.py`) refuses with exit 1 and the target untouched. The preflight cannot detect an individually absent package module, because the installer enumerates the existing `python/forgers_pkg/*.py` files rather than a fixed module list, so an absent module is simply not synced — and an existing installed copy can mask that absence if you run the installed tools instead of the repo ones. After copying it prints a per-file SHA-256 source==dest table and exits 1 on any mismatch. Reruns are idempotent.
 
 ## Layout
 
