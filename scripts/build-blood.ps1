@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds the four per-tool Blood binaries and smoke-tests them.
+Builds the per-tool Blood binaries (read/write/regex/glob, plus the installer when `install` is selected) and smoke-tests them. The unified blood-forge.exe is always built; blood-forge-install.exe is built only when `install` is in -Tools (the default).
 
 .DESCRIPTION
 Builds, for each tool in read/write/regex/glob:
@@ -32,7 +32,9 @@ Pass a scratch directory under S:\artifacts to keep builds out of the repo.
 Path to blood.exe. Default: C:\Users\nathan\AppData\Local\Programs\Blood\bin\blood.exe
 
 .PARAMETER Tools
-Comma list subset of read,write,regex,glob (default: all four).
+Comma list subset of read,write,regex,glob,install (default: all five).
+`install` builds blood-forge-install.exe (entry bloodforge.install.main);
+the unified blood-forge.exe is always built regardless of -Tools.
 
 .PARAMETER SkipSmoke
 Build only; do not run the smoke/parity suites.
@@ -48,7 +50,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-blood.ps1 -Out
 param(
     [string]$OutDir = "",
     [string]$BloodExe = "C:\Users\nathan\AppData\Local\Programs\Blood\bin\blood.exe",
-    [string]$Tools = "read,write,regex,glob",
+    [string]$Tools = "read,write,regex,glob,install",
     [switch]$SkipSmoke,
     [switch]$SmokeOnly
 )
@@ -65,11 +67,11 @@ if ($OutFull -ieq $BloodDir) {
 }
 
 $ToolList = @($Tools -split "," | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
-$KnownTools = @("read","write","regex","glob")
+$KnownTools = @("read","write","regex","glob","install")
 foreach ($t in $ToolList) {
-    if ($KnownTools -notcontains $t) { throw "Unknown tool '$t'. Known: read,write,regex,glob." }
+    if ($KnownTools -notcontains $t) { throw "Unknown tool '$t'. Known: read,write,regex,glob,install." }
 }
-if ($ToolList.Count -eq 0) { throw "No tools requested. Pass -Tools read,write,regex,glob." }
+if ($ToolList.Count -eq 0) { throw "No tools requested. Pass -Tools read,write,regex,glob,install." }
 
 New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
 
@@ -163,6 +165,7 @@ function Smoke-Run($exe, $label, $argsList, $wantRc) {
     return $o
 }
 foreach ($t in $ToolList) {
+    if ($t -eq "install") { continue }
     $exe = Join-Path $OutFull ("blood-forge-" + $t + ".exe")
     $h = Smoke-Run $exe "$t --help" @("--help") 0
     if ($h -notmatch ("blood-forge-" + $t)) { throw "smoke FAILED: $t --help must name blood-forge-$t : [$h]" }
@@ -209,6 +212,26 @@ if (Test-Path -LiteralPath $regexExe) {
 }
 if (Test-Path -LiteralPath $globExe) {
     Smoke-Run $globExe "glob *.txt" @("glob", "*.txt", ("--root=" + $SmokeWork)) 0 | Out-Null
+}
+$installExe = Join-Path $OutFull "blood-forge-install.exe"
+if (Test-Path -LiteralPath $installExe) {
+    $h = Smoke-Run $installExe "blood-forge-install --help" @("--help") 0
+    if ($h -notmatch "blood-forge-install") { throw "smoke FAILED: blood-forge-install --help must name blood-forge-install : [$h]" }
+    Smoke-Run $installExe "blood-forge-install unknown-flag" @("--nope") 2 | Out-Null
+    Smoke-Run $installExe "blood-forge-install serve-refused" @("serve") 2 | Out-Null
+    $allFive = $true
+    foreach ($n in @("blood-forge.exe","blood-forge-read.exe","blood-forge-write.exe","blood-forge-regex.exe","blood-forge-glob.exe")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $OutFull $n))) { $allFive = $false }
+    }
+    if ($allFive) {
+        $instHome = Join-Path $SmokeWork "install-home"
+        $instBin = Join-Path $SmokeWork "install-bin"
+        $dh = Smoke-Run $installExe "blood-forge-install dry-run" @("--dry-run","--home",$instHome,"--bin-dir",$instBin,"--source",$OutFull,"--agents") 0
+        if ($dh -notmatch "would install binary") { throw "smoke FAILED: installer dry-run must preview binary installs : [$dh]" }
+        if ((Test-Path -LiteralPath $instHome) -or (Test-Path -LiteralPath $instBin)) { throw "smoke FAILED: installer dry-run wrote to $instHome or $instBin" }
+    } else {
+        Write-Host "smoke: skip installer dry-run (not all 5 source binaries present in $OutFull)"
+    }
 }
 Write-Output "smoke: per-tool ok"
 

@@ -1,0 +1,5 @@
+namespace bloodforge.install
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    bloodforge.run_install(bloodforge.all_args())
+}

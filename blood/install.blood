@@ -1,0 +1,731 @@
+namespace bloodforge
+
+fn inst_version() -> str {
+    "0.2.1"
+}
+
+fn inst_marker() -> str {
+    "<!-- blood-forge-install:managed -->"
+}
+
+fn inst_begin() -> str {
+    "<!-- blood-forge:begin -->"
+}
+
+fn inst_end() -> str {
+    "<!-- blood-forge:end -->"
+}
+
+fn inst_bin_names() -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push("blood-forge.exe".clone())
+    out.push("blood-forge-read.exe".clone())
+    out.push("blood-forge-write.exe".clone())
+    out.push("blood-forge-regex.exe".clone())
+    out.push("blood-forge-glob.exe".clone())
+    out
+}
+
+fn inst_usage() -> str {
+    "usage: blood-forge-install.exe [targets] [options]\n\nTargets (combinable, deduplicated):\n  --codex          <home>\\.codex\\skills\\blood-forge\\SKILL.md\n  --opencode       <home>\\.config\\opencode\\skills\\blood-forge\\SKILL.md\n  --muse           <home>\\.config\\muse\\skills\\blood-forge\\SKILL.md\n  --t3, --agents   <home>\\.agents\\skills\\blood-forge\\SKILL.md\n  --claude         <home>\\.claude\\skills\\blood-forge\\SKILL.md\n  --all            every global target above\n  --project <dir>  <dir>\\.agents\\skills\\blood-forge\\SKILL.md plus a managed\n                   block in <dir>\\AGENTS.md (blood-forge:begin/end)\n  --skill-dir <dir>  <dir>\\blood-forge\\SKILL.md\n\nOptions:\n  --home <dir>     override %USERPROFILE% for global targets; default bin\n                   dir becomes <dir>\\.blood-forge\\bin\n  --bin-dir <dir>  destination for the 5 tool binaries\n                   (default %LOCALAPPDATA%\\Programs\\blood-forge\\bin)\n  --source <dir>   source of the 5 tool binaries\n                   (default: directory of the running installer)\n  --status         print installed/not-installed state; no writes\n  --uninstall      remove managed SKILL.md files, the managed AGENTS.md\n                   block, and the 5 tool binaries in the bin dir\n  --dry-run        print what would be done; write nothing\n  --force          overwrite an existing unmanaged SKILL.md\n  --quiet          suppress progress output\n  --json           emit one JSON object\n  --help           this text (exit 0)\n  --version        print version\n\nWith no target and no --status/--uninstall/--help/--version: auto-detect -\nalways .agents, plus codex/opencode/muse/claude when their config dirs\nexist under home; install the 5 binaries to the bin dir. Idempotent.\nExit codes: 0 ok, 1 error, 2 usage.\n"
+}
+
+fn inst_env(name: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty(name) {
+        .Some(v) => v,
+        .None => "".clone(),
+    }
+}
+
+fn inst_self_dir() -> str needs { std.sys.Process } {
+    match (try std.sys.Process.self_path()) {
+        .Ok(p) => inst_dirname(p),
+        .Err(_) => "".clone(),
+    }
+}
+
+fn inst_dirname(p: str) -> str {
+    let b: [u8] = p
+    let n: u64 = b.len()
+    let idx: Option<u64> = .None
+    for i in 0..n {
+        if b[i] == 92u8 || b[i] == 47u8 {
+            idx = .Some(i)
+        }
+    }
+    match idx {
+        .Some(i) => {
+            if i == 0u64 {
+                "\\".clone()
+            } else if i == 2u64 && n >= 3u64 && b[1u64] == 58u8 {
+                p[0..3].clone()
+            } else {
+                p[0..i].clone()
+            }
+        },
+        .None => ".".clone(),
+    }
+}
+
+fn inst_leaf(p: str) -> str {
+    let d: str = inst_dirname(p)
+    let b: [u8] = p
+    let bl: u64 = b.len()
+    let dl: u64 = d.len()
+    if dl == 0u64 {
+        p.clone()
+    } else if dl >= bl {
+        p.clone()
+    } else {
+        p[dl + 1u64..bl].clone()
+    }
+}
+
+fn inst_read_text(p: str) -> Option<str> needs { std.sys.Fs } {
+    let got: Option<str> = try { std.sys.Fs.read_text(p)? }
+    got
+}
+
+fn inst_skill_installed(p: str) -> bool needs { std.sys.Fs } {
+    match inst_read_text(p) {
+        .Some(t) => t.contains(inst_marker()),
+        .None => false,
+    }
+}
+
+fn inst_write_text(p: str, text: str) -> bool needs { std.sys.Fs } {
+    mkdirs_parent(p.clone())
+    match (try std.sys.Fs.write_atomic(p.clone(), std.bytes.of_str(text))) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+fn inst_copy_file(src: str, dst: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.read(src.clone())) {
+        .Ok(bytes) => {
+            mkdirs_parent(dst.clone())
+            match (try std.sys.Fs.write_atomic(dst.clone(), bytes)) {
+                .Ok(_) => true,
+                .Err(_) => false,
+            }
+        },
+        .Err(_) => false,
+    }
+}
+
+fn inst_json_escape(s: str) -> str {
+    let b: [u8] = s
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for byte in b {
+        if byte == 34u8 {
+            out.push_byte(92u8)
+            out.push_byte(34u8)
+        } else if byte == 92u8 {
+            out.push_byte(92u8)
+            out.push_byte(92u8)
+        } else if byte == 10u8 {
+            out.push_byte(92u8)
+            out.push_byte(110u8)
+        } else if byte == 13u8 {
+            out.push_byte(92u8)
+            out.push_byte(114u8)
+        } else if byte == 9u8 {
+            out.push_byte(92u8)
+            out.push_byte(116u8)
+        } else if byte < 32u8 {
+            out.push_byte(32u8)
+        } else {
+            out.push_byte(byte)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn inst_json_str_array(v: Vec<str>) -> str {
+    let s: str = "".clone()
+    let idx: u64 = 0u64
+    for i in 0..v.len() {
+        if idx > 0u64 {
+            s.push(",")
+        }
+        s.push("\"${inst_json_escape(v[i].clone())}\"")
+        idx += 1u64
+    }
+    s
+}
+
+fn inst_bool(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+fn inst_state(installed: bool) -> str {
+    if installed { "installed" } else { "not installed" }
+}
+
+fn inst_fail(msg: str, code: u8, json: bool) -> u8 needs { std.sys.Stdio } {
+    if json {
+        out_str("{\"error\":\"${inst_json_escape(msg)}\",\"ok\":false}\n")
+    } else {
+        err_line("blood-forge-install: error: ${msg}")
+    }
+    code
+}
+
+fn inst_say(msg: str, quiet: bool, json: bool) -> () needs { std.sys.Stdio } {
+    if !quiet && !json {
+        out_str("${msg}\n")
+    }
+}
+
+fn inst_add_unique(move v: Vec<str>, p: str) -> Vec<str> {
+    let out: Vec<str> = v
+    if !vec_contains_str(out.clone(), p.clone()) {
+        out.push(p.clone())
+    }
+    out
+}
+
+fn inst_find(text: str, needle: str, from: u64) -> u64 {
+    let hay: [u8] = text
+    let ned: [u8] = needle
+    find_sub(hay, ned, from)
+}
+
+fn inst_after_line(text: str, at: u64) -> u64 {
+    let b: [u8] = text
+    let n: u64 = b.len()
+    let j: u64 = at
+    if j < n && b[j] == 13u8 {
+        if j + 1u64 < n && b[j + 1u64] == 10u8 {
+            return j + 2u64
+        }
+        return j + 1u64
+    }
+    if j < n && b[j] == 10u8 {
+        return j + 1u64
+    }
+    j
+}
+
+fn inst_trim_end_nl(s: str) -> str {
+    let out: str = s.clone()
+    loop {
+        if out.ends_with("\r\n") {
+            out = out[0..out.len() - 2u64].clone()
+        } else if out.ends_with("\n") || out.ends_with("\r") {
+            out = out[0..out.len() - 1u64].clone()
+        } else {
+            break out
+        }
+    }
+}
+
+fn inst_block(snippet_sub: str, crlf: bool) -> str {
+    let nl: str = if crlf { "\r\n" } else { "\n" }
+    let body: str = inst_trim_end_nl(to_file_nl(snippet_sub, crlf))
+    "${inst_begin()}${nl}${body}${nl}${inst_end()}"
+}
+
+fn inst_first_blank_end(t: str) -> Option<u64> {
+    let b: [u8] = t
+    let n: u64 = b.len()
+    let i: u64 = 0u64
+    while i < n {
+        if b[i] == 10u8 {
+            if i + 1u64 < n && b[i + 1u64] == 10u8 {
+                return .Some(i + 2u64)
+            }
+            if i + 2u64 < n && b[i + 1u64] == 13u8 && b[i + 2u64] == 10u8 {
+                return .Some(i + 3u64)
+            }
+        }
+        if b[i] == 13u8 && i + 3u64 < n && b[i + 1u64] == 10u8 && b[i + 2u64] == 13u8 && b[i + 3u64] == 10u8 {
+            return .Some(i + 4u64)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+fn inst_insert_block(t: str, block: str, nl: str) -> str {
+    match inst_first_blank_end(t.clone()) {
+        .Some(pos) => "${t[0..pos].clone()}${block}${nl}${t[pos..t.len()].clone()}",
+        .None => "${block}${nl}${t}",
+    }
+}
+
+fn inst_agents_install(existing: Option<str>, snippet_sub: str) -> str {
+    match existing {
+        .None => {
+            let block: str = inst_block(snippet_sub, false)
+            "${block}\n"
+        },
+        .Some(t) => {
+            let crlf: bool = t.contains("\r\n")
+            let nl: str = if crlf { "\r\n" } else { "\n" }
+            let block: str = inst_block(snippet_sub, crlf)
+            let blen: u64 = t.len()
+            let bidx: u64 = inst_find(t.clone(), inst_begin(), 0u64)
+            if bidx < blen {
+                let eidx: u64 = inst_find(t.clone(), inst_end(), bidx)
+                if eidx < blen {
+                    let after: u64 = inst_after_line(t.clone(), eidx + inst_end().len())
+                    let rest: str = t[after..blen].clone()
+                    let head: str = t[0..bidx].clone()
+                    if rest.len() > 0u64 {
+                        "${head}${block}${nl}${rest}"
+                    } else {
+                        "${head}${block}${nl}"
+                    }
+                } else {
+                    "${t[0..bidx].clone()}${block}${nl}"
+                }
+            } else if blen == 0u64 {
+                "${block}${nl}"
+            } else {
+                inst_insert_block(t, block, nl)
+            }
+        },
+    }
+}
+
+fn inst_strip_block(t: str) -> str {
+    let blen: u64 = t.len()
+    let bidx: u64 = inst_find(t.clone(), inst_begin(), 0u64)
+    if bidx >= blen {
+        return t.clone()
+    }
+    let eidx: u64 = inst_find(t.clone(), inst_end(), bidx)
+    if eidx >= blen {
+        return t[0..bidx].clone()
+    }
+    let after: u64 = inst_after_line(t.clone(), eidx + inst_end().len())
+    let head: str = t[0..bidx].clone()
+    let rest: str = t[after..blen].clone()
+    if rest.len() == 0u64 {
+        if head.ends_with("\r\n\r\n") {
+            return head[0..head.len() - 2u64].clone()
+        }
+        if head.ends_with("\n\n") {
+            return head[0..head.len() - 1u64].clone()
+        }
+    }
+    "${head}${rest}"
+}
+
+fn inst_try_remove_dir(p: str) -> () needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(p.clone())
+}
+
+pub fn run_install(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let n: u64 = args.len()
+    let json_pre: bool = false
+    for i in 0..n {
+        if args[i] == "--json" {
+            json_pre = true
+        }
+    }
+    let want_codex: bool = false
+    let want_opencode: bool = false
+    let want_muse: bool = false
+    let want_agents: bool = false
+    let want_claude: bool = false
+    let want_all: bool = false
+    let status: bool = false
+    let uninstall: bool = false
+    let dry_run: bool = false
+    let force: bool = false
+    let quiet: bool = false
+    let json: bool = false
+    let help: bool = false
+    let version: bool = false
+    let home_opt: str = "".clone()
+    let has_home: bool = false
+    let bin_opt: str = "".clone()
+    let source_opt: str = "".clone()
+    let projects: Vec<str> = Vec.new()
+    let skill_dirs: Vec<str> = Vec.new()
+    let any_target: bool = false
+    let i: u64 = 0u64
+    while i < n {
+        let raw: str = args[i].clone()
+        let b: [u8] = raw
+        let eq: u64 = std.bytes.find_byte(b, 0u64, b.len(), 61u8)
+        let has_inline: bool = eq < b.len()
+        let name: str = if has_inline && raw.starts_with("-") { raw[0..eq].clone() } else { raw.clone() }
+        let inline_val: str = if has_inline && raw.starts_with("-") { raw[eq + 1u64..b.len()].clone() } else { "".clone() }
+        if name == "--codex" {
+            want_codex = true
+        } else if name == "--opencode" {
+            want_opencode = true
+        } else if name == "--muse" {
+            want_muse = true
+        } else if name == "--t3" || name == "--agents" {
+            want_agents = true
+        } else if name == "--claude" {
+            want_claude = true
+        } else if name == "--all" {
+            want_all = true
+        } else if name == "--status" {
+            status = true
+        } else if name == "--uninstall" {
+            uninstall = true
+        } else if name == "--dry-run" {
+            dry_run = true
+        } else if name == "--force" {
+            force = true
+        } else if name == "--quiet" {
+            quiet = true
+        } else if name == "--json" {
+            json = true
+        } else if name == "--help" || name == "-h" {
+            help = true
+        } else if name == "--version" {
+            version = true
+        } else if name == "--home" || name == "--bin-dir" || name == "--source" || name == "--project" || name == "--skill-dir" {
+            let val: str = "".clone()
+            if has_inline && raw.starts_with("-") {
+                val = inline_val.clone()
+            } else if i + 1u64 < n {
+                val = args[i + 1u64].clone()
+                i += 1u64
+            } else {
+                return inst_fail("flag ${name} needs a value", 2u8, json_pre)
+            }
+            if name == "--home" {
+                home_opt = val
+                has_home = true
+            } else if name == "--bin-dir" {
+                bin_opt = val
+            } else if name == "--source" {
+                source_opt = val
+            } else if name == "--project" {
+                projects.push(val)
+                any_target = true
+            } else {
+                skill_dirs.push(val)
+                any_target = true
+            }
+        } else if raw.starts_with("-") && raw != "-" {
+            return inst_fail("unknown flag ${name}", 2u8, json_pre)
+        } else {
+            return inst_fail("unexpected argument ${raw}", 2u8, json_pre)
+        }
+        if name == "--codex" || name == "--opencode" || name == "--muse" || name == "--t3" || name == "--agents" || name == "--claude" || name == "--all" {
+            any_target = true
+        }
+        i += 1u64
+    }
+    if help {
+        out_str(inst_usage())
+        return 0u8
+    }
+    if version {
+        out_str("blood-forge-install ${inst_version()}\n")
+        return 0u8
+    }
+    if status && uninstall {
+        return inst_fail("--status and --uninstall are mutually exclusive", 2u8, json)
+    }
+    let home: str = if has_home { home_opt.clone() } else { inst_env("USERPROFILE") }
+    if home.len() == 0u64 {
+        return inst_fail("cannot determine home directory: set --home <dir> or USERPROFILE", 1u8, json)
+    }
+    let bin_dir: str = if bin_opt.len() > 0u64 {
+        bin_opt.clone()
+    } else if has_home {
+        join_bs(home.clone(), ".blood-forge\\bin")
+    } else {
+        let local: str = inst_env("LOCALAPPDATA")
+        if local.len() > 0u64 {
+            join_bs(local, "Programs\\blood-forge\\bin")
+        } else {
+            join_bs(home.clone(), ".blood-forge\\bin")
+        }
+    }
+    let skills: Vec<str> = Vec.new()
+    let agents_files: Vec<str> = Vec.new()
+    let global_agents: str = join_bs(join_bs(join_bs(join_bs(home.clone(), ".agents"), "skills"), "blood-forge"), "SKILL.md")
+    let global_codex: str = join_bs(join_bs(join_bs(join_bs(home.clone(), ".codex"), "skills"), "blood-forge"), "SKILL.md")
+    let global_opencode: str = join_bs(join_bs(join_bs(join_bs(join_bs(home.clone(), ".config"), "opencode"), "skills"), "blood-forge"), "SKILL.md")
+    let global_muse: str = join_bs(join_bs(join_bs(join_bs(join_bs(home.clone(), ".config"), "muse"), "skills"), "blood-forge"), "SKILL.md")
+    let global_claude: str = join_bs(join_bs(join_bs(join_bs(home.clone(), ".claude"), "skills"), "blood-forge"), "SKILL.md")
+    if want_all {
+        want_codex = true
+        want_opencode = true
+        want_muse = true
+        want_agents = true
+        want_claude = true
+    }
+    if !any_target {
+        skills = inst_add_unique(skills, global_agents.clone())
+        if is_dir_b(join_bs(home.clone(), ".codex")) {
+            skills = inst_add_unique(skills, global_codex.clone())
+        }
+        if is_dir_b(join_bs(home.clone(), ".config\\opencode")) {
+            skills = inst_add_unique(skills, global_opencode.clone())
+        }
+        if is_dir_b(join_bs(home.clone(), ".config\\muse")) {
+            skills = inst_add_unique(skills, global_muse.clone())
+        }
+        if is_dir_b(join_bs(home.clone(), ".claude")) {
+            skills = inst_add_unique(skills, global_claude.clone())
+        }
+    } else {
+        if want_codex {
+            skills = inst_add_unique(skills, global_codex.clone())
+        }
+        if want_opencode {
+            skills = inst_add_unique(skills, global_opencode.clone())
+        }
+        if want_muse {
+            skills = inst_add_unique(skills, global_muse.clone())
+        }
+        if want_agents {
+            skills = inst_add_unique(skills, global_agents.clone())
+        }
+        if want_claude {
+            skills = inst_add_unique(skills, global_claude.clone())
+        }
+    }
+    for pi in 0..projects.len() {
+        let dir: str = projects[pi].clone()
+        if dir.len() == 0u64 {
+            return inst_fail("bad --project: empty directory", 1u8, json)
+        }
+        if !exists_b(dir.clone()) {
+            return inst_fail("bad --project: directory does not exist: ${dir}", 1u8, json)
+        }
+        if !is_dir_b(dir.clone()) {
+            return inst_fail("bad --project: not a directory: ${dir}", 1u8, json)
+        }
+        let pskill: str = join_bs(join_bs(join_bs(join_bs(dir.clone(), ".agents"), "skills"), "blood-forge"), "SKILL.md")
+        skills = inst_add_unique(skills, pskill)
+        agents_files = inst_add_unique(agents_files, join_bs(dir.clone(), "AGENTS.md"))
+    }
+    for pi in 0..skill_dirs.len() {
+        let dir: str = skill_dirs[pi].clone()
+        if dir.len() == 0u64 {
+            return inst_fail("bad --skill-dir: empty directory", 1u8, json)
+        }
+        if exists_b(dir.clone()) && !is_dir_b(dir.clone()) {
+            return inst_fail("bad --skill-dir: not a directory: ${dir}", 1u8, json)
+        }
+        skills = inst_add_unique(skills, join_bs(join_bs(dir.clone(), "blood-forge"), "SKILL.md"))
+    }
+    let bin_names: Vec<str> = inst_bin_names()
+    if status {
+        if json {
+            let s: str = "".clone()
+            s.push("{\"ok\":true,\"bin_dir\":\"${inst_json_escape(bin_dir.clone())}\",\"binaries\":[")
+            let idx: u64 = 0u64
+            for bi in 0..bin_names.len() {
+                let p: str = join_bs(bin_dir.clone(), bin_names[bi].clone())
+                if idx > 0u64 {
+                    s.push(",")
+                }
+                s.push("{\"name\":\"${inst_json_escape(bin_names[bi].clone())}\",\"path\":\"${inst_json_escape(p.clone())}\",\"installed\":${inst_bool(exists_b(p))}}")
+                idx += 1u64
+            }
+            s.push("],\"targets\":[")
+            let tidx: u64 = 0u64
+            for si in 0..skills.len() {
+                if tidx > 0u64 {
+                    s.push(",")
+                }
+                s.push("{\"path\":\"${inst_json_escape(skills[si].clone())}\",\"installed\":${inst_bool(inst_skill_installed(skills[si].clone()))}}")
+                tidx += 1u64
+            }
+            for ai in 0..agents_files.len() {
+                if tidx > 0u64 {
+                    s.push(",")
+                }
+                let has_block: bool = match inst_read_text(agents_files[ai].clone()) {
+                    .Some(t) => t.contains(inst_begin()),
+                    .None => false,
+                }
+                s.push("{\"path\":\"${inst_json_escape(agents_files[ai].clone())}\",\"installed\":${inst_bool(has_block)}}")
+                tidx += 1u64
+            }
+            s.push("]}\n")
+            out_str(s)
+        } else {
+            out_str("bin_dir: ${bin_dir}\n")
+            for bi in 0..bin_names.len() {
+                let p: str = join_bs(bin_dir.clone(), bin_names[bi].clone())
+                out_str("binary ${p}: ${inst_state(exists_b(p.clone()))}\n")
+            }
+            for si in 0..skills.len() {
+                out_str("skill ${skills[si]}: ${inst_state(inst_skill_installed(skills[si].clone()))}\n")
+            }
+            for ai in 0..agents_files.len() {
+                let has_block: bool = match inst_read_text(agents_files[ai].clone()) {
+                    .Some(t) => t.contains(inst_begin()),
+                    .None => false,
+                }
+                out_str("agents ${agents_files[ai]}: ${inst_state(has_block)}\n")
+            }
+        }
+        return 0u8
+    }
+    if uninstall {
+        for si in 0..skills.len() {
+            let p: str = skills[si].clone()
+            if !exists_b(p.clone()) {
+                inst_say("skill ${p}: not installed", quiet, json)
+            } else if inst_skill_installed(p.clone()) {
+                if dry_run {
+                    inst_say("would remove skill ${p}", quiet, json)
+                } else {
+                    match (try std.sys.Fs.remove(p.clone())) {
+                        .Ok(_) => {
+                            inst_say("removed skill ${p}", quiet, json)
+                            let parent: str = inst_dirname(p.clone())
+                            inst_try_remove_dir(parent.clone())
+                            if inst_leaf(parent.clone()) == "blood-forge" {
+                                let grand: str = inst_dirname(parent.clone())
+                                if inst_leaf(grand.clone()) == "skills" {
+                                    inst_try_remove_dir(grand)
+                                }
+                            }
+                        },
+                        .Err(e) => return inst_fail("cannot remove ${p}: $e", 1u8, json),
+                    }
+                }
+            } else {
+                inst_say("skill ${p}: skipped (unmanaged)", quiet, json)
+            }
+        }
+        for ai in 0..agents_files.len() {
+            let p: str = agents_files[ai].clone()
+            match inst_read_text(p.clone()) {
+                .Some(t) => {
+                    if t.contains(inst_begin()) {
+                        if dry_run {
+                            inst_say("would remove managed block from ${p}", quiet, json)
+                        } else if inst_write_text(p.clone(), inst_strip_block(t)) {
+                            inst_say("removed managed block from ${p}", quiet, json)
+                        } else {
+                            return inst_fail("cannot update ${p}", 1u8, json)
+                        }
+                    } else {
+                        inst_say("agents ${p}: no managed block", quiet, json)
+                    }
+                },
+                .None => inst_say("agents ${p}: not installed", quiet, json),
+            }
+        }
+        for bi in 0..bin_names.len() {
+            let p: str = join_bs(bin_dir.clone(), bin_names[bi].clone())
+            if exists_b(p.clone()) {
+                if dry_run {
+                    inst_say("would remove binary ${p}", quiet, json)
+                } else {
+                    match (try std.sys.Fs.remove(p.clone())) {
+                        .Ok(_) => inst_say("removed binary ${p}", quiet, json),
+                        .Err(e) => return inst_fail("cannot remove ${p}: $e", 1u8, json),
+                    }
+                }
+            }
+        }
+        if json {
+            out_str("{\"ok\":true,\"dry_run\":${inst_bool(dry_run)},\"bin_dir\":\"${inst_json_escape(bin_dir.clone())}\",\"skills\":[${inst_json_str_array(skills.clone())}],\"agents\":[${inst_json_str_array(agents_files.clone())}]}\n")
+        } else if !quiet {
+            if dry_run {
+                out_str("blood-forge-install: dry-run ok (no writes)\n")
+            } else {
+                out_str("blood-forge-install: uninstall ok (bin_dir=${bin_dir})\n")
+            }
+        }
+        return 0u8
+    }
+    let source_dir: str = if source_opt.len() > 0u64 {
+        source_opt.clone()
+    } else {
+        inst_self_dir()
+    }
+    if source_dir.len() == 0u64 {
+        return inst_fail("cannot determine installer directory: pass --source <dir>", 1u8, json)
+    }
+    for bi in 0..bin_names.len() {
+        let src: str = join_bs(source_dir.clone(), bin_names[bi].clone())
+        if !exists_b(src.clone()) || is_dir_b(src.clone()) {
+            return inst_fail("missing source binary: ${src}", 1u8, json)
+        }
+    }
+    for si in 0..skills.len() {
+        let p: str = skills[si].clone()
+        if exists_b(p.clone()) && is_dir_b(p.clone()) {
+            return inst_fail("target is a directory: ${p}", 1u8, json)
+        }
+        if exists_b(p.clone()) && !inst_skill_installed(p.clone()) && !force {
+            return inst_fail("refusing to overwrite unmanaged file (use --force): ${p}", 1u8, json)
+        }
+    }
+    for ai in 0..agents_files.len() {
+        let p: str = agents_files[ai].clone()
+        if exists_b(p.clone()) && is_dir_b(p.clone()) {
+            return inst_fail("target is a directory: ${p}", 1u8, json)
+        }
+    }
+    let skill_text: str = replace_all_bytes(install_skill_template(), "__BF_BIN_DIR__", bin_dir.clone())
+    let snippet_text: str = replace_all_bytes(install_agents_template(), "__BF_BIN_DIR__", bin_dir.clone())
+    if dry_run {
+        for bi in 0..bin_names.len() {
+            let src: str = join_bs(source_dir.clone(), bin_names[bi].clone())
+            let dst: str = join_bs(bin_dir.clone(), bin_names[bi].clone())
+            inst_say("would install binary ${src} -> ${dst}", quiet, json)
+        }
+        for si in 0..skills.len() {
+            inst_say("would write skill ${skills[si]}", quiet, json)
+        }
+        for ai in 0..agents_files.len() {
+            inst_say("would update agents ${agents_files[ai]}", quiet, json)
+        }
+    } else {
+        match (try std.sys.Fs.make_dir_all(bin_dir.clone())) {
+            .Ok(_) => (),
+            .Err(e) => return inst_fail("cannot create bin dir ${bin_dir}: $e", 1u8, json),
+        }
+        for bi in 0..bin_names.len() {
+            let src: str = join_bs(source_dir.clone(), bin_names[bi].clone())
+            let dst: str = join_bs(bin_dir.clone(), bin_names[bi].clone())
+            if src != dst {
+                if !inst_copy_file(src.clone(), dst.clone()) {
+                    return inst_fail("cannot install binary ${dst} from ${src}", 1u8, json)
+                }
+            }
+            inst_say("installed binary ${dst}", quiet, json)
+        }
+        for si in 0..skills.len() {
+            let p: str = skills[si].clone()
+            if !inst_write_text(p.clone(), skill_text.clone()) {
+                return inst_fail("cannot write skill ${p}", 1u8, json)
+            }
+            inst_say("installed skill ${p}", quiet, json)
+        }
+        for ai in 0..agents_files.len() {
+            let p: str = agents_files[ai].clone()
+            let updated: str = inst_agents_install(inst_read_text(p.clone()), snippet_text.clone())
+            if !inst_write_text(p.clone(), updated) {
+                return inst_fail("cannot update agents ${p}", 1u8, json)
+            }
+            inst_say("updated agents ${p}", quiet, json)
+        }
+    }
+    if json {
+        let bin_paths: Vec<str> = Vec.new()
+        for bi in 0..bin_names.len() {
+            bin_paths.push(join_bs(bin_dir.clone(), bin_names[bi].clone()))
+        }
+        out_str("{\"ok\":true,\"dry_run\":${inst_bool(dry_run)},\"bin_dir\":\"${inst_json_escape(bin_dir.clone())}\",\"binaries\":[${inst_json_str_array(bin_paths)}],\"skills\":[${inst_json_str_array(skills.clone())}],\"agents\":[${inst_json_str_array(agents_files.clone())}]}\n")
+    } else if !quiet {
+        if dry_run {
+            out_str("blood-forge-install: dry-run ok (no writes)\n")
+        } else {
+            out_str("blood-forge-install: ok (bin_dir=${bin_dir})\n")
+        }
+    }
+    0u8
+}

@@ -64,6 +64,21 @@ $probe = Join-Path $env:TEMP "forgers-probe.txt"
 & "$env:USERPROFILE\.config\muse\_tools\forgers\blood-forge-read.exe" read $probe --head=1
 ```
 
+## Install into coding harnesses (0.2.1)
+
+`blood-forge-install.exe` (the 6th binary in 0.2.1) installs the 5 Blood tool binaries into `%LOCALAPPDATA%\Programs\blood-forge\bin` and writes an installable `SKILL.md` with the absolute binary path embedded into each detected harness skill dir — PATH is optional, and the Blood toolchain is not needed to run the installer:
+
+```powershell
+.\blood-forge-install.exe                              # auto-detect global harnesses
+.\blood-forge-install.exe --all                        # all global harness targets
+.\blood-forge-install.exe --codex --opencode --muse --t3
+.\blood-forge-install.exe --project <dir>              # also manage AGENTS.md block
+.\blood-forge-install.exe --status --dry-run --json
+.\blood-forge-install.exe --uninstall
+```
+
+Targets: `--codex`, `--opencode`, `--muse`, `--t3`, `--agents`, `--claude`, `--all`, `--project <dir>`, `--skill-dir <dir>`. Options: `--home <dir>`, `--bin-dir <dir>`, `--source <dir>`, `--status`, `--uninstall`, `--dry-run`, `--force`, `--quiet`, `--json`, `--help`, `--version` (exit codes 0/1/2). Skill dirs: Codex `~/.agents/skills` + `~/.codex/skills`, OpenCode `~/.config/opencode/skills`, Muse `~/.config/muse/skills`, T3 `~/.agents/skills`, Claude `~/.claude/skills`. Managed files carry `<!-- blood-forge-install:managed -->`; unmanaged files are never overwritten without `--force`. `--project <dir>` manages an `AGENTS.md` block between `<!-- blood-forge:begin -->` and `<!-- blood-forge:end -->`.
+
 ## Self-install (repo root = this repo)
 
 Rust (toolchain: cargo):

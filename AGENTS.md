@@ -27,7 +27,7 @@ silently worked around.
 
 | Lane | Owns | Tools |
 |---|---|---|
-| Blood (product) | `blood/*.blood`, `scripts/build-blood.ps1`, `scripts/build-blood-dev.ps1` | `blood-forge.exe` + `blood-forge-{read,write,regex,glob}.exe` |
+| Blood (product) | `blood/*.blood` (incl. `install.blood`), `skills/blood-forge/`, `scripts/build-blood.ps1`, `scripts/build-blood-dev.ps1`, `scripts/sync-install-payload.py` | `blood-forge.exe` + `blood-forge-{read,write,regex,glob}.exe` + `blood-forge-install.exe` (installer) |
 | Rust (baseline) | `rust/src/`, `rust/src/bin/`, `rust/Cargo.toml` | `editrs-{read,write,regex,glob}.exe` |
 | Go (baseline) | `go/cmd/`, `go/internal/forger/`, `go/go.mod` | `edit-{read,write,regex,glob}.exe` |
 | Python (baseline) | `python/edit-*.py`, `python/forgers_pkg/` | `edit-{read,write,regex,glob}.py` |
@@ -66,8 +66,9 @@ Canonical bench binaries are built with the patched dev toolchain
 `anomalyco/blood` @ `39173b2f` + patches 0001 static CRT and 0002 minimal
 Windows entry). `scripts/build-blood.ps1` builds the same forge source
 with released blood 0.0.30 (dynamic CRT, slower spawn floor) and is the
-documented stock build. Both scripts build the same five binaries into
-`blood/dist/`.
+documented stock build. Both scripts build six binaries into
+`blood/dist/` by default: the five tool binaries plus the `blood-forge-install.exe`
+installer (`build-blood.ps1 -Tools` can select a subset, default includes `install`).
 
 ```powershell
 
@@ -79,6 +80,12 @@ pwsh -NoProfile -File scripts\install-to-tools.ps1 -TargetDir "$env:USERPROFILE\
 Keep dependency law per engine: Rust `serde`+`serde_json` only; Go stdlib
 only, no cgo; Blood no deps; Python stdlib only.
 
+## Installer
+
+`blood-forge-install.exe` is the 6th Blood binary (source `blood/install.blood`), built by both `scripts/build-blood.ps1` and `scripts/build-blood-dev.ps1`. Its embedded skill payload lives in `skills/blood-forge/` and is synced into the Blood source by `scripts/sync-install-payload.py`; run `python scripts/sync-install-payload.py --check` before shipping to prove payload and source agree. Installer behaviour is covered by `python evals/install/run_install_evals.py`.
+
+The installer is a Blood-native CLI (no Inno GUI, no MCP surface) with targets `--codex`, `--opencode`, `--muse`, `--t3`, `--agents`, `--claude`, `--all`, `--project <dir>`, `--skill-dir <dir>` and options `--home`, `--bin-dir`, `--source`, `--status`, `--uninstall`, `--dry-run`, `--force`, `--quiet`, `--json`, `--help`, `--version` (exit codes 0/1/2). Default (no flags): auto-detect global targets, install the 5 tool binaries into `%LOCALAPPDATA%\Programs\blood-forge\bin`, and write an installable `SKILL.md` with an embedded absolute binary path into each harness skill dir (Codex `~/.agents/skills` + `~/.codex/skills`, OpenCode `~/.config/opencode/skills`, Muse `~/.config/muse/skills`, T3 `~/.agents/skills`, Claude `~/.claude/skills`), so PATH is optional. Skill files it owns carry `<!-- blood-forge-install:managed -->`; unmanaged files are never overwritten without `--force`. `--project <dir>` manages an `AGENTS.md` block between `<!-- blood-forge:begin -->` and `<!-- blood-forge:end -->`. The installer does not change the frozen SPEC command contract.
+
 ## Gates (all green, or the claim names the missing lane)
 
 - Per-home eval suites: 197 cases per engine (`evals/{rust,go,blood,python}/`),
@@ -89,7 +96,8 @@ only, no cgo; Blood no deps; Python stdlib only.
   in every engine.
 - Install smoke: all 17 tool files present in the harness home (5 Blood
   `blood-forge*.exe` incl. the unified binary, 4 Rust, 4 Go, 4 Python shims;
-  18 files with `forgers_pkg/__init__.py`) and round-tripping
+  18 files with `forgers_pkg/__init__.py`), plus the optional 6th Blood binary
+  `blood-forge-install.exe` for 0.2.1 installer staging, and round-tripping
   read/write/regex/glob from a foreign cwd, with SHA-256 source==dest.
 - The implementer never grades their own lane: verdicts come from a fresh
   re-run, not the builder's log.
