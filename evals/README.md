@@ -101,7 +101,7 @@ Protocol: fixtures are **warm-read before timing** — read and discarded — be
 - XFAIL — a known, SPEC-cited engine divergence. Counted separately; the suite still exits 0. If an xfail starts passing, it reports XPASS and fails the run so the marker gets removed.
 - SKIP — environment limitation (e.g. symlink creation not permitted).
 
-Per-engine expectations that are *not* xfails (SPEC-documented limits): pattern backreferences (python only), lookahead (python+rust), atomic groups (python only). Full matrix in ../README.md ("Regex capability per engine") and SPEC.md engine-limits lines.
+Per-engine expectations that are *not* xfails (SPEC-documented limits): pattern backreferences (python only), lookahead (python+rust), atomic groups (python only). Full matrix in [parity-matrix.md](parity-matrix.md) and SPEC.md engine-limits lines.
 
 ## Add a case
 

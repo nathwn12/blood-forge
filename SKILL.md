@@ -169,7 +169,9 @@ Pop-Location
 ## Invocation (same grammar in every engine)
 
 One tool per operation family. A foreign op fails rc2 naming the tool's own
-command set. Positional payload refuses rc2 — always `--text` or `--from`.
+command set. Required positional arguments are parsed left to right and taken
+verbatim; `--text` and `--from` are optional alternatives for write/append
+payloads (see SPEC.md argument grammar).
 
 ```powershell
 $F = "$env:USERPROFILE\.config\muse\_tools\forgers"
