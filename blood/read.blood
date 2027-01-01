@@ -264,11 +264,10 @@ fn stream_read_fd(fd: std.os.Fd, op: Op) -> Option<str> needs { std.sys.Fs } {
     if op.has_head || op.has_lines {
         let (okw, w0, w1, bounded): (bool, u64, u64, bool) = stream_fwd_window(op)
         if !okw { return .None }
-        let fsize: u64 = match (try std.sys.Fs.size(fd)) {
-            .Ok(s) => s,
-            .Err(_) => return .None,
-        }
-        let (gok, start0, gb, n): (bool, u64, std.bytes.Bytes, u64) = stream_guard_ok(fd, fsize)
+        // No fstat on this path: the guard reads at most 8192 bytes and a
+        // short EOF read reports the true count, so the file size is not
+        // needed to bound it (the forward reader continues from n anyway).
+        let (gok, start0, gb, n): (bool, u64, std.bytes.Bytes, u64) = stream_guard_ok(fd, 8192u64)
         if !gok { return .None }
         if start0 > 0u64 { gb.consume(start0) }
         return stream_fwd_inner(fd, move gb, n, w0, w1, bounded, op.full)
