@@ -4,7 +4,7 @@ Package {
     ffi: Ffi {
         symbols: []
         windows: Link {
-            ld_flags: ["-Wl,/DELAYLOAD:ws2_32.dll"]
+            ld_flags: ["-Wl,/DELAYLOAD:ws2_32.dll", "-Wl,/DELAYLOAD:bcrypt.dll"]
         }
     }
 }
