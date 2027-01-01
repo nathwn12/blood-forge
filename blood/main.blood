@@ -385,8 +385,8 @@ pub fn run_tool_read(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks
     if gate != 255u8 {
         return gate
     }
-    let ldir: LockCtx = lock_ctx_init(lock_dir_from_env())
-    exit_of(try run_cli_read(args, ldir.clone()))
+    let ldir: LockCtx = LockCtx { dir: "", cwd: "" }
+    exit_of(try run_cli_read(args, ldir))
 }
 
 fn run_cli_regex(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { Oops } {

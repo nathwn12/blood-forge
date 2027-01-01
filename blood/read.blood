@@ -28,23 +28,21 @@ fn parse_lines_spec(spec: str, total: u64) -> (u64, u64) fails { Oops } {
     if e0 < s0 { (s0, s0) } else { (s0, e0) }
 }
 
-fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64) needs { std.sys.Fs } {
+fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64, std.bytes.Bytes, u64) needs { std.sys.Fs } {
     let glen: u64 = if size < 8192u64 { size } else { 8192u64 }
     let gb: std.bytes.Bytes = std.bytes.Bytes.new()
     let n: u64 = match (try std.sys.Fs.read_at(fd, 0u64, glen, mut gb)) {
         .Ok(c) => c,
-        .Err(_) => return (false, 0u64),
+        .Err(_) => return (false, 0u64, gb, 0u64),
     }
     let b: [u8] = gb.view_of()
     if n >= 2u64 && ((b[0u64] == 255u8 && b[1u64] == 254u8) || (b[0u64] == 254u8 && b[1u64] == 255u8)) {
-        return (false, 0u64)
+        return (false, 0u64, gb, n)
     }
     let start0: u64 = if n >= 3u64 && b[0u64] == 239u8 && b[1u64] == 187u8 && b[2u64] == 191u8 { 3u64 } else { 0u64 }
-    if std.bytes.find_byte(b, start0, n, 0u8) < n { return (false, 0u64) }
-    match (try std.text.from_utf8_slice(b[start0..n])) {
-        .Ok(_) => (true, start0),
-        .Err(_) => (false, 0u64),
-    }
+    if std.bytes.find_byte(b, start0, n, 0u8) < n { return (false, 0u64, gb, n) }
+    if !(try std.bytes.validate_utf8(b[start0..n])).is_ok() { return (false, 0u64, gb, n) }
+    (true, start0, gb, n)
 }
 
 fn stream_fwd_window(op: Op) -> (bool, u64, u64, bool) {
@@ -78,9 +76,9 @@ fn stream_fwd_window(op: Op) -> (bool, u64, u64, bool) {
     (false, 0u64, 0u64, false)
 }
 
-fn stream_fwd_inner(fd: std.os.Fd, size: u64, start0: u64, w0: u64, w1: u64, bounded: bool, full: bool) -> Option<str> needs { std.sys.Fs } {
-    let acc: std.bytes.Bytes = std.bytes.Bytes.new()
-    let pos: u64 = start0
+fn stream_fwd_inner(fd: std.os.Fd, move seed: std.bytes.Bytes, pos0: u64, w0: u64, w1: u64, bounded: bool, full: bool) -> Option<str> needs { std.sys.Fs } {
+    let acc: std.bytes.Bytes = seed
+    let pos: u64 = pos0
     let base: u64 = 0u64
     let idx: u64 = 0u64
     let out: str = ""
@@ -137,14 +135,12 @@ fn stream_fwd_inner(fd: std.os.Fd, size: u64, start0: u64, w0: u64, w1: u64, bou
                 }
             }
             return .Some(out)
-        } else if pos >= size {
-            eof = true
         } else {
             if base > 131072u64 {
                 acc.consume(base)
                 base = 0u64
             }
-            let want: u64 = if size - pos < 65536u64 { size - pos } else { 65536u64 }
+            let want: u64 = 65536u64
             let got: u64 = match (try std.sys.Fs.read_at(fd, pos, want, mut acc)) {
                 .Ok(g) => g,
                 .Err(_) => return .None,
@@ -161,8 +157,9 @@ fn stream_tail_inner(fd: std.os.Fd, size: u64, start0: u64, want_lines: u64, ful
     let later_first: Option<u8> = .None
     let end: u64 = size
     let first_start: u64 = 0u64
+    let first_seg: bool = true
     loop {
-        let seg: u64 = 65536u64
+        let seg: u64 = if first_seg { 8192u64 } else { 65536u64 }
         let start: u64 = if end > seg { end - seg } else { 0u64 }
         let buf: std.bytes.Bytes = std.bytes.Bytes.new()
         let got: u64 = match (try std.sys.Fs.read_at(fd, start, end - start, mut buf)) {
@@ -173,44 +170,50 @@ fn stream_tail_inner(fd: std.os.Fd, size: u64, start0: u64, want_lines: u64, ful
         let segv: Vec<u8> = buf.into_vec()
         let sv: [u8] = segv
         let slen: u64 = sv.len()
-        let brk: u64 = 0u64
+        let brk: u64 = std.bytes.count_byte(sv, 10u8)
         let i: u64 = 0u64
         while i < slen {
-            let c: u8 = sv[i]
-            if c == 10u8 {
-                brk += 1u64
-            } else if c == 13u8 {
-                if i + 1u64 < slen {
-                    if sv[i + 1u64] != 10u8 { brk += 1u64 }
-                } else {
-                    match later_first {
-                        .Some(nf) => {
-                            if nf != 10u8 { brk += 1u64 }
-                        },
-                        .None => brk += 1u64,
-                    }
+            let at: u64 = std.bytes.find_byte(sv, i, slen, 13u8)
+            if at >= slen { break }
+            if at + 1u64 < slen {
+                if sv[at + 1u64] != 10u8 { brk += 1u64 }
+            } else {
+                match later_first {
+                    .Some(nf) => {
+                        if nf != 10u8 { brk += 1u64 }
+                    },
+                    .None => brk += 1u64,
                 }
             }
-            i += 1u64
+            i = at + 1u64
         }
         total_breaks += brk
         if slen > 0u64 { later_first = .Some(sv[0u64]) }
         chunks.push(segv)
         first_start = start
+        first_seg = false
         if start == 0u64 || total_breaks > want_lines { break }
         end = start
     }
-    let all: std.bytes.Bytes = std.bytes.Bytes.new()
-    while chunks.len() > 0u64 {
+    let segall: Vec<u8> = if chunks.len() == 1u64 {
         match (try chunks.pop()) {
-            .Ok(segv) => {
-                let sv: [u8] = segv
-                all.push_bytes(sv)
-            },
-            .Err(_) => break,
+            .Ok(s) => s,
+            .Err(_) => Vec.new(),
         }
+    } else {
+        let all: std.bytes.Bytes = std.bytes.Bytes.new()
+        while chunks.len() > 0u64 {
+            match (try chunks.pop()) {
+                .Ok(segv) => {
+                    let sv: [u8] = segv
+                    all.push_bytes(sv)
+                },
+                .Err(_) => break,
+            }
+        }
+        all.into_vec()
     }
-    let av: [u8] = all.view_of()
+    let av: [u8] = segall
     let tstart: u64 = if first_start == 0u64 { start0 } else { 0u64 }
     let pos: u64 = av.len()
     if pos > tstart && av[pos - 1u64] == 10u8 {
@@ -257,22 +260,27 @@ fn stream_tail_inner(fd: std.os.Fd, size: u64, start0: u64, want_lines: u64, ful
 }
 
 fn stream_read_fd(fd: std.os.Fd, op: Op) -> Option<str> needs { std.sys.Fs } {
+    if !(op.has_head || op.has_lines || op.has_tail) { return .None }
+    if op.has_head || op.has_lines {
+        let (okw, w0, w1, bounded): (bool, u64, u64, bool) = stream_fwd_window(op)
+        if !okw { return .None }
+        let fsize: u64 = match (try std.sys.Fs.size(fd)) {
+            .Ok(s) => s,
+            .Err(_) => return .None,
+        }
+        let (gok, start0, gb, n): (bool, u64, std.bytes.Bytes, u64) = stream_guard_ok(fd, fsize)
+        if !gok { return .None }
+        if start0 > 0u64 { gb.consume(start0) }
+        return stream_fwd_inner(fd, move gb, n, w0, w1, bounded, op.full)
+    }
     let size: u64 = match (try std.sys.Fs.size(fd)) {
         .Ok(s) => s,
         .Err(_) => return .None,
     }
-    let (gok, start0): (bool, u64) = stream_guard_ok(fd, size)
+    let (gok, start0, gb, n): (bool, u64, std.bytes.Bytes, u64) = stream_guard_ok(fd, size)
     if !gok { return .None }
-    if op.has_head || op.has_lines {
-        let (okw, w0, w1, bounded): (bool, u64, u64, bool) = stream_fwd_window(op)
-        if !okw { return .None }
-        return stream_fwd_inner(fd, size, start0, w0, w1, bounded, op.full)
-    }
-    if op.has_tail {
-        let w: u64 = if op.tail <= 0i64 { 0u64 } else { op.tail.to_u64() }
-        return stream_tail_inner(fd, size, start0, w, op.full)
-    }
-    .None
+    let w: u64 = if op.tail <= 0i64 { 0u64 } else { op.tail.to_u64() }
+    stream_tail_inner(fd, size, start0, w, op.full)
 }
 
 fn stream_read_out(path: str, op: Op) -> Option<str> needs { std.sys.Fs } {
