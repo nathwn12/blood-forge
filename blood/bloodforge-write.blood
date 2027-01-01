@@ -1,7 +1,7 @@
-namespace editblood.glob
+namespace bloodforge.write
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks } {
-        editblood.run_tool("glob", editblood.all_args())
+        bloodforge.run_tool("write", bloodforge.all_args())
     }
 }

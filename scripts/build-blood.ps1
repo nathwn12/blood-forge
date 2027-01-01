@@ -4,10 +4,10 @@ Builds the four per-tool Blood binaries and smoke-tests them.
 
 .DESCRIPTION
 Builds, for each tool in read/write/regex/glob:
-  blood build editblood.<tool>.main -o <OutDir>\editblood-<tool>.exe --release --opt 3 --lto thin
+  blood build bloodforge.<tool>.main -o <OutDir>\blood-forge-<tool>.exe --release --opt 3 --lto thin
 
 One package, four sub-namespace entries (blood/edit-<tool>.blood, namespace
-editblood.<tool>). package.blood names no entry: each build names its entry
+bloodforge.<tool>). package.blood names no entry: each build names its entry
 explicitly, and all four builds share the same ability modules
 (common/read/write/regex/glob.blood plus the gate in main.blood).
 
@@ -15,7 +15,7 @@ The source is staged into a scratch directory beside the output (all
 blood\*.blood copied from the repo) so the compiler's .blood cache and the
 outputs never land in the tracked blood\ directory. The script refuses to
 write over:<OutDir> is the tracked blood\ directory, and over the retired
-tracked monolith blood\editblood.exe.
+tracked monolith blood\blood-forge.exe.
 
 After the build it smoke-tests the four tools (subcommand dispatch, gate
 refusals, --help/unknown/no-args, and a batch round-trip) unless -SkipSmoke.
@@ -58,7 +58,7 @@ $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = Join-Path $Repo "blood\dist" }
 $OutFull = [System.IO.Path]::GetFullPath($OutDir)
 $BloodDir = [System.IO.Path]::GetFullPath((Join-Path $Repo "blood"))
-$Monolith = [System.IO.Path]::GetFullPath((Join-Path $Repo "blood\editblood.exe"))
+$Monolith = [System.IO.Path]::GetFullPath((Join-Path $Repo "blood\blood-forge.exe"))
 
 if ($OutFull -ieq $BloodDir) {
     throw "Refusing to write tool binaries into the tracked source dir '$BloodDir'. Pass a -OutDir (default blood\dist is gitignored)."
@@ -129,14 +129,18 @@ if (-not $SmokeOnly) {
     $srcHash = Get-Sha256Hex (Join-Path $SrcDir "main.blood")
     Write-Output ("build: staging blood\*.blood -> " + $SrcDir + " (main.blood sha256 " + $srcHash + ")")
     foreach ($t in $ToolList) {
-        $out = Assert-NotMonolith (Join-Path $OutFull ("editblood-" + $t + ".exe"))
-        Write-Output ("build: & '" + $BloodExe + "' build editblood." + $t + ".main -o '" + $out + "' --release --opt 3 --lto thin")
-        Invoke-BloodBuild ("editblood." + $t + ".main") $out
+        $out = Assert-NotMonolith (Join-Path $OutFull ("blood-forge-" + $t + ".exe"))
+        Write-Output ("build: & '" + $BloodExe + "' build bloodforge." + $t + ".main -o '" + $out + "' --release --opt 3 --lto thin")
+        Invoke-BloodBuild ("bloodforge." + $t + ".main") $out
     }
+    # unified single product binary (all commands; per-tool binaries keep the ability gate)
+    $forgeOut = Join-Path $OutFull "blood-forge.exe"
+    Write-Output ("build: & '" + $BloodExe + "' build bloodforge.forge.main -o '" + $forgeOut + "' --release --opt 3 --lto thin")
+    Invoke-BloodBuild "bloodforge.forge.main" $forgeOut
 } else {
     Write-Output ("build: skipped (-SmokeOnly); smoking " + $OutFull)
     foreach ($t in $ToolList) {
-        $p = Join-Path $OutFull ("editblood-" + $t + ".exe")
+        $p = Join-Path $OutFull ("blood-forge-" + $t + ".exe")
         if (-not (Test-Path -LiteralPath $p)) { throw "-SmokeOnly: binary not found at '$p'." }
     }
 }
@@ -159,17 +163,23 @@ function Smoke-Run($exe, $label, $argsList, $wantRc) {
     return $o
 }
 foreach ($t in $ToolList) {
-    $exe = Join-Path $OutFull ("editblood-" + $t + ".exe")
+    $exe = Join-Path $OutFull ("blood-forge-" + $t + ".exe")
     $h = Smoke-Run $exe "$t --help" @("--help") 0
-    if ($h -notmatch ("editblood-" + $t)) { throw "smoke FAILED: $t --help must name editblood-$t : [$h]" }
+    if ($h -notmatch ("blood-forge-" + $t)) { throw "smoke FAILED: $t --help must name blood-forge-$t : [$h]" }
     Smoke-Run $exe "$t no-args" @() 2 | Out-Null
     Smoke-Run $exe "$t serve-refused" @("serve") 2 | Out-Null
     Smoke-Run $exe "$t exec-refused" @("exec","--ops","-") 2 | Out-Null
 }
-$readExe = Join-Path $OutFull "editblood-read.exe"
-$writeExe = Join-Path $OutFull "editblood-write.exe"
-$regexExe = Join-Path $OutFull "editblood-regex.exe"
-$globExe = Join-Path $OutFull "editblood-glob.exe"
+$forgeExe = Join-Path $OutFull "blood-forge.exe"
+if (Test-Path -LiteralPath $forgeExe) {
+    $h = Smoke-Run $forgeExe "blood-forge --help" @("--help") 0
+    if ($h -notmatch "blood-forge") { throw "smoke FAILED: blood-forge --help must name blood-forge : [$h]" }
+    Smoke-Run $forgeExe "blood-forge no-args" @() 2 | Out-Null
+}
+$readExe = Join-Path $OutFull "blood-forge-read.exe"
+$writeExe = Join-Path $OutFull "blood-forge-write.exe"
+$regexExe = Join-Path $OutFull "blood-forge-regex.exe"
+$globExe = Join-Path $OutFull "blood-forge-glob.exe"
 if (Test-Path -LiteralPath $readExe) {
     $f = Join-Path $SmokeWork "t.txt"
     Set-Content -LiteralPath $f -Value "hello needle" -Encoding utf8 -NoNewline

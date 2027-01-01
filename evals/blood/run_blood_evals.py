@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Blood-home evals: SPEC cases (evals/run_evals.py) run against the four
-individual Blood binaries (editblood-read / editblood-write /
-editblood-regex / editblood-glob).
+individual Blood binaries (blood-forge-read / blood-forge-write /
+blood-forge-regex / blood-forge-glob).
 
 Every case is reused verbatim from evals/run_evals.py (same expected values,
 derived from SPEC.md); only the dispatch changes: each case runs against
@@ -47,7 +47,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import run_evals as RE  # noqa: E402  (CASES, Ctx, SkipCase -- reused SPEC cases)
 
 TOOL_OF_ABILITY = {"read": "read", "write": "write", "regex": "regex", "glob": "glob"}
-TOOL_EXE = {"read": "editblood-read", "write": "editblood-write", "regex": "editblood-regex", "glob": "editblood-glob"}
+TOOL_EXE = {"read": "blood-forge-read", "write": "blood-forge-write", "regex": "blood-forge-regex", "glob": "blood-forge-glob"}
 
 # cross-ability cases from run_evals.py that belong to exactly one tool.
 CROSS_TOOL = {
@@ -205,7 +205,7 @@ def main(argv=None):
     ap.add_argument("--json", default="", help="write JSON report to this path")
     args = ap.parse_args(argv)
 
-    requested = {t.strip().removeprefix("editblood-") for t in args.tool.split(",") if t.strip()}
+    requested = {t.strip().removeprefix("blood-forge-") for t in args.tool.split(",") if t.strip()}
     cases = build_case_list()
     if requested:
         cases = [c for c in cases if c[1] in requested]

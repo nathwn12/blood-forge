@@ -1,0 +1,34 @@
+# blood-forge design — Blood-first product, baselines stay honest
+
+Status: accepted (owner directive, 2027-01-01). Supersedes the parity-first framing in `FORGERS-DESIGN.md` (kept as history). `SPEC.md` remains the frozen contract for commands/guards/exit codes; where this file and SPEC disagree on behaviour, SPEC wins.
+
+## Mission (the original MO)
+
+An ultra-fast, ultra-smart, ultra-compatible read/write/regex/glob tool written in Blood that beats Python, Go and Rust on the work agents actually do: guarded, BOM-proof, atomic file edits as one-shot CLI processes. "Beats" is a measured claim, never a slogan: every number comes from `evals/bench/run_honest_bench.py` (see `docs/BLOOD-BENCH.md`), published win or lose.
+
+## Naming decision
+
+- Product: **blood-forge**. Unified binary: `blood-forge.exe` (`blood/forge.blood`, namespace `bloodforge.forge`, tool `all` — every command in one process, no ability gate).
+- Per-ability binaries kept: `blood-forge-{read,write,regex,glob}.exe` (same gate as before: a tool refuses foreign commands rc2 naming only its own). Rationale: the frozen SPEC contract, the 197-case per-home suites, adapters and the differential oracle are all built around the ability gate; deleting it would break the contract for cosmetic unity. The unified binary gives agents the single-name surface without breaking anything.
+- Internal namespace/package identifier: `bloodforge` (hyphen is not a valid Blood identifier segment; see docs/BLOOD-RESEARCH.md). Error prefix: `blood-forge:` (generic) / `blood-forge-<tool>:` in usage. All `editblood-*` / `forgers*` product names are retired from the Blood dist, build/install scripts and eval runners.
+
+## Layout decision (baselines in place, relabelled — not moved)
+
+`rust/`, `go/`, `python/` stay in place and are relabelled benchmark baselines (`baselines/README.md`). Moving them under `baselines/` was rejected for this change: CI (`.github/workflows/ci.yml`), eval runners per engine, install script, adapters and `SKILL.md` all hard-code those paths; a move is a separate, purely mechanical change with real breakage risk and zero product value. The relabel is the substance: they are no longer presented as co-equal engines.
+
+- `blood/` — the product (build: `pwsh -File scripts/build-blood.ps1`).
+- `rust/`, `go/`, `python/` — runnable baselines for benchmarks and differential testing only.
+- `adapters/` — Python-core harness adapters (opencode/muse/codex). Unchanged by the rebrand; they wrap the Python baseline package, which stays maintained for that surface. Flagged gap: adapters do not yet shell out to `blood-forge.exe`.
+- `evals/` — SPEC suites + honest bench (Blood suite now targets `blood-forge-*`).
+
+## Contract preserved
+
+Count/hash guards, encoding tiers (UTF-8/UTF-16LE/BE preserved, Latin-1 byte-preserving, binary refused/skipped), atomic writes + `.pre-edit.bak` backups, per-target locking, batch validate-then-write, exit codes 0/1/2, and the regex refusal table are unchanged. The only deliberate behaviour-adjacent changes: product naming, the added unified entry point, and the Blood 0.0.30 `map_has_bool` compile fix (no semantic change).
+
+## Performance posture (measured 2027-01-01, docs/BLOOD-BENCH.md)
+
+Blood beats Python on all 8 ops and Go on 6/8, wins `regex_search`, and loses to Rust on 7/8. Known gaps, in order: `regex_replace` (Blood slowest), `write_large` (2.1x behind Rust). Next steps: `blood profile` on those two ops, then byte-slice/`Bytes` hot-path work per `blood guide perf`; re-run the honest bench after each change and publish whatever it says.
+
+## Non-goals
+
+No new commands, no `serve` revival, no monolith-only dispatch, no tags/releases in this change, no engine swaps (first-party `pkg/regex`/`walk` evaluated and deferred, see BLOOD-RESEARCH.md).

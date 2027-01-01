@@ -117,7 +117,7 @@ class Ctx:
         o = text or ""
         d = str(self.d)
         o = o.replace(d.replace("\\", "\\\\"), "<D>").replace(d.replace("\\", "/"), "<D>").replace(d, "<D>")
-        for pref in ("editrs:", "editblood:", "edit.py:", "editgo:"):
+        for pref in ("editrs:", "blood-forge:", "editblood:", "edit.py:", "editgo:"):
             o = o.replace(pref, "ERR:")
         o = o.replace(chr(92), "/")
         return o

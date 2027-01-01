@@ -5,27 +5,32 @@ plans; where they disagree, SPEC.md wins and the design file is a bug to fix.
 Agent usage, selection, and self-install live in [SKILL.md](SKILL.md);
 measured per-op winners live in [BENCHMARKS.md](BENCHMARKS.md).
 
-## Parity rule (non-negotiable)
+## Blood-first rule (2027-01-01 rebrand; formerly the parity rule)
 
-One frozen CLI contract, four engines, identical exit codes (0/1/2), stdout,
-stderr shape, guards, and refusal semantics. The single intentional
+Blood is the product (`blood/`, `blood-forge*.exe`). Rust, Go and Python
+are benchmark baselines implementing the same frozen SPEC contract
+(see `baselines/README.md`, `docs/BLOOD-FORGE-DESIGN.md`). One frozen CLI
+contract, identical exit codes (0/1/2), stdout, stderr shape, guards, and
+refusal semantics across product and baselines. The single intentional
 asymmetry is regex power (Python backreferences; Python+Rust lookahead;
-Go/Blood RE2 refusals) — an expected refusal is a pass, never drift.
+Go/Blood RE2 refusals) - an expected refusal is a pass, never drift.
 
-Change the contract in SPEC.md (the highest doc) first, then update all four
-engines in the same change set. Never patch one engine, the harness copy, or
-an adapter to "fix" behaviour locally: repair the canonical engine at the
-root cause and let copies regenerate. A lane that cannot run is labelled
-UNAVAILABLE with evidence, never silently worked around.
+Behaviour changes land in Blood first, with SPEC.md updated in the same
+change set when the contract itself moves; baselines are then synced only
+as needed to keep benchmarks/differential runs honest. Never patch a
+baseline, the harness copy, or an adapter to "fix" behaviour locally:
+repair the canonical engine at the root cause and let copies regenerate.
+A lane that cannot run is labelled UNAVAILABLE with evidence, never
+silently worked around.
 
 ## Layout and naming law
 
-| Engine | Owns | Tools |
+| Lane | Owns | Tools |
 |---|---|---|
-| Rust (default) | `rust/src/`, `rust/src/bin/`, `rust/Cargo.toml` | `editrs-{read,write,regex,glob}.exe` |
-| Go | `go/cmd/`, `go/internal/forger/`, `go/go.mod` | `edit-{read,write,regex,glob}.exe` |
-| Blood | `blood/*.blood`, `scripts/build-blood.ps1` | `editblood-{read,write,regex,glob}.exe` |
-| Python | `python/edit-*.py`, `python/forgers_pkg/` | `edit-{read,write,regex,glob}.py` |
+| Blood (product) | `blood/*.blood`, `scripts/build-blood.ps1` | `blood-forge.exe` + `blood-forge-{read,write,regex,glob}.exe` |
+| Rust (baseline) | `rust/src/`, `rust/src/bin/`, `rust/Cargo.toml` | `editrs-{read,write,regex,glob}.exe` |
+| Go (baseline) | `go/cmd/`, `go/internal/forger/`, `go/go.mod` | `edit-{read,write,regex,glob}.exe` |
+| Python (baseline) | `python/edit-*.py`, `python/forgers_pkg/` | `edit-{read,write,regex,glob}.py` |
 
 Each tool owns only its commands; a foreign op refuses rc2. There is no
 `serve`/`exec`/`run` surface and no monolith — both retired by SPEC.md §8;

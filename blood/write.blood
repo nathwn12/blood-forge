@@ -1,4 +1,4 @@
-namespace editblood
+namespace bloodforge
 
 fn parse_count_spec(spec: str) -> (u8, i64) fails { Oops } {
     let s: str = trim_owned(spec)

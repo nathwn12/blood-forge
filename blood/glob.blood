@@ -1,4 +1,4 @@
-namespace editblood
+namespace bloodforge
 
 fn seg_class(p: Vec<u32>, pi: u64, ch: u32) -> (bool, u64) {
     let j: u64 = pi + 1u64

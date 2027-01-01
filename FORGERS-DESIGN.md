@@ -1,4 +1,8 @@
-# FORGERS-DESIGN — four-language parity design and build spec
+# FORGERS-DESIGN — SUPERSEDED (history)
+
+> Superseded 2027-01-01 by the blood-forge rebrand: Blood is the product, Rust/Go/Python are baselines. See [docs/BLOOD-FORGE-DESIGN.md](docs/BLOOD-FORGE-DESIGN.md). Kept for history; do not implement from this file.
+
+## Original title: four-language parity design and build spec
 
 Status: synthesis design, 2026-12-30. Normative contract remains `SPEC.md`;
 this file plans repair, parity proof, benchmarks, selection, and shipping.

@@ -24,7 +24,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO = SCRIPT_DIR.parent.parent
-TOOL_EXE = {"read": "editblood-read", "write": "editblood-write", "regex": "editblood-regex", "glob": "editblood-glob"}
+TOOL_EXE = {"read": "blood-forge-read", "write": "blood-forge-write", "regex": "blood-forge-regex", "glob": "blood-forge-glob"}
 
 
 def warm(paths):
@@ -136,7 +136,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     rounds = 3 if args.quick else args.rounds
-    requested = {t.strip().removeprefix("editblood-") for t in args.tool.split(",") if t.strip()}
+    requested = {t.strip().removeprefix("blood-forge-") for t in args.tool.split(",") if t.strip()}
     bins, missing = {}, []
     for tool in ("read", "write", "regex", "glob"):
         if requested and tool not in requested:

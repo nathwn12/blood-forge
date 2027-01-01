@@ -1,14 +1,18 @@
-# edit-gauntlet SPEC (frozen, all contenders build exactly this)
+# blood-forge SPEC (frozen contract; Blood is the product)
 
-Four abilities, four implementations: per-ability tools `read`, `write`,
-`regex`, `glob` as Rust `editrs-{read,write,regex,glob}.exe`, Go
-`edit-{read,write,regex,glob}.exe`, Blood
-`editblood-{read,write,regex,glob}.exe`, and Python
-`edit-{read,write,regex,glob}.py` shims over `forgers_pkg`. Same commands,
-same semantics, same guards within each ability; each tool refuses foreign
-commands rc2. The monolith binaries (editrs.exe / editgo.exe /
-editblood.exe / edit.py) and the `serve` surface are retired; the contract
-sections below are unchanged by the per-ability split.
+Four abilities: per-ability tools `read`, `write`, `regex`, `glob` as
+Blood `blood-forge-{read,write,regex,glob}.exe`, plus the unified Blood
+`blood-forge.exe` (all commands, no ability gate; added 2027-01-01, see
+docs/BLOOD-FORGE-DESIGN.md) — `scripts/build-blood.ps1` builds all five.
+Rust `editrs-{read,write,regex,glob}.exe`, Go `edit-{read,write,regex,glob}.exe`
+and Python `edit-{read,write,regex,glob}.py` shims over `forgers_pkg` are
+benchmark baselines implementing the same contract (baselines/README.md).
+Same commands, same semantics, same guards within each ability; each
+per-ability tool refuses foreign commands rc2 (the unified binary accepts
+all commands). The old monolith binaries (editrs.exe / editgo.exe /
+editblood.exe / edit.py) and the `serve` surface remain retired; the
+contract sections below are unchanged by the per-ability split or the
+blood-forge rebrand.
 
 > **Verification status (2026-12-29, this run):** per-home suites
 > 197 pass / 0 fail / 0 xfail / 6 skip x 4 engines
@@ -24,22 +28,21 @@ sections below are unchanged by the per-ability split.
 
 ## Default engine
 
-- Default: Rust per-ability binaries (`rust/dist/editrs-{read,write,
-  regex,glob}.exe`), built with `cargo build --release --target
-  x86_64-pc-windows-gnu --manifest-path rust/Cargo.toml` and staged from
-  `rust/target/x86_64-pc-windows-gnu/release/` into `rust/dist/`;
-  `scripts/install-to-tools.ps1` syncs them (SHA-256 verified) to
-  `~/.config/muse/_tools`.
-- Fallback: Python per-ability shims (`python/edit-{read,write,regex,
-  glob}.py` over `python/forgers_pkg/`), stdlib only, no build step.
-- Parity alternatives: Go (`go/dist/edit-{read,write,regex,glob}.exe`)
-  and Blood (`blood/dist/editblood-{read,write,regex,glob}.exe`), same
-  commands and guards. `scripts/build-blood.ps1` rebuilds Blood into a
-  scratch output and refuses to overwrite tracked Blood paths.
-- Engine precedence: run the Rust per-ability tool for the ability; fall
-  back to the Python shim for that ability when the Rust binary is
-  unavailable or cannot run on the host; Go and Blood remain supported
-  alternatives.
+- Default (the product): Blood binaries
+  `blood/dist/blood-forge.exe` (unified) and
+  `blood/dist/blood-forge-{read,write,regex,glob}.exe` (per-ability),
+  built by `scripts/build-blood.ps1` (`blood build --release --opt 3
+  --lto thin`); `scripts/install-to-tools.ps1` syncs them (SHA-256
+  verified) to `~/.config/muse/_tools`.
+- Benchmark baselines (same contract, not the product): Rust
+  (`rust/dist/editrs-*.exe`), Go (`go/dist/edit-*.exe`), and the Python
+  shims (`python/edit-{read,write,regex,glob}.py` over
+  `python/forgers_pkg/`, stdlib only, no build step; also backs
+  `adapters/`).
+- Engine precedence: run the Blood binary for the ability; fall back to
+  the baseline of your choice only when Blood is unavailable on the host.
+  2027-01-01 verification: Blood suite 197 pass / 0 fail / 6 skip; honest
+  bench errors=0, parity all true (docs/BLOOD-BENCH.md).
 - Notes below that describe monolith binaries record the state at their
   measurement dates (historical); the per-ability mapping is 1:1 by
   command, and this header is the current default.

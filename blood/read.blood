@@ -1,4 +1,4 @@
-namespace editblood
+namespace bloodforge
 
 fn parse_lines_spec(spec: str, total: u64) -> (u64, u64) fails { Oops } {
     let b: [u8] = spec
@@ -972,7 +972,7 @@ fn h_grep(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops
     }
     for s0 in skipped {
         let s: str = s0.clone()
-        err_line("editblood: skipped binary ${s}")
+        err_line("blood-forge: skipped binary ${s}")
     }
     if truncated {
         err_line("# grep capped at ${maxv} matches (use --max=0 for all matches)")

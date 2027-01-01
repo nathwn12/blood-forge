@@ -1,4 +1,4 @@
-namespace editblood
+namespace bloodforge
 
 struct Oops {
     msg: str,

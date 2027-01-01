@@ -1,4 +1,4 @@
-namespace editblood
+namespace bloodforge
 
 pub fn all_args() -> Vec<str> needs { std.sys.Env } {
     let out: Vec<str> = Vec.new()
@@ -101,7 +101,7 @@ fn map_get_str(m: Map<str, str>, key: str) -> Option<str> {
 
 fn map_has_bool(m: Map<str, bool>, key: str) -> bool {
     match m.get_view(key) {
-        .Some(v) => v.to_owned(),
+        .Some(v) => v,
         .None => false,
     }
 }
@@ -127,7 +127,7 @@ fn hash_from_opts(opts: Map<str, str>) -> str {
 
 fn run_cli_plain(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { Oops } {
     if argv.len() == 0u64 {
-        err_line("usage: editblood <replace|regex|glob|set|toml-set|env-set|batch|read|grep|hash|check|write|append|delete|rename|strip-bom|serve> ...")
+        err_line("usage: blood-forge <replace|regex|glob|set|toml-set|env-set|batch|read|grep|hash|check|write|append|delete|rename|strip-bom|serve> ...")
         return 2u8
     }
     let cmd: str = argv[0u64].clone()
@@ -202,18 +202,18 @@ fn exit_of(r: Result<u8, Oops>) -> u8 needs { std.sys.Stdio } {
     match r {
         .Ok(rc) => rc,
         .Err(e) => {
-            std.sys.Stdio.eprintln("editblood: error: ${e.msg}")
+            std.sys.Stdio.eprintln("blood-forge: error: ${e.msg}")
             2u8
         },
     }
 }
 
 fn tool_prog(tool: str) -> str {
-    if tool == "read" { return "editblood-read" }
-    if tool == "write" { return "editblood-write" }
-    if tool == "regex" { return "editblood-regex" }
-    if tool == "glob" { return "editblood-glob" }
-    "editblood"
+    if tool == "read" { return "blood-forge-read" }
+    if tool == "write" { return "blood-forge-write" }
+    if tool == "regex" { return "blood-forge-regex" }
+    if tool == "glob" { return "blood-forge-glob" }
+    "blood-forge"
 }
 
 fn tool_cmds(tool: str) -> Vec<str> {
@@ -237,6 +237,23 @@ fn tool_cmds(tool: str) -> Vec<str> {
         out.push("grep".clone())
         out.push("regex".clone())
     } else if tool == "glob" {
+        out.push("glob".clone())
+    } else if tool == "all" {
+        out.push("read".clone())
+        out.push("check".clone())
+        out.push("hash".clone())
+        out.push("strip-bom".clone())
+        out.push("write".clone())
+        out.push("append".clone())
+        out.push("replace".clone())
+        out.push("json-set".clone())
+        out.push("batch".clone())
+        out.push("toml-set".clone())
+        out.push("env-set".clone())
+        out.push("delete".clone())
+        out.push("rename".clone())
+        out.push("grep".clone())
+        out.push("regex".clone())
         out.push("glob".clone())
     }
     out
@@ -264,7 +281,7 @@ fn usage_for(tool: str) -> str {
     let cmds: Vec<str> = tool_cmds(tool)
     let joined: str = join_cmds(cmds.clone(), false)
     let s: str = "usage: ${prog} [-h] {${joined}} ...".clone()
-    s.push("\n\nBOM-proof atomic editor (v3).\n\ncommands:")
+    s.push("\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:")
     for c in cmds {
         s.push("\n  ${c}")
     }
@@ -307,7 +324,7 @@ pub fn run_tool(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks
         out_str(usage_for(tool))
         return 0u8
     }
-    let allowed: bool = vec_contains_str(cmds, sub.clone()) || (sub == "set" && tool == "write")
+    let allowed: bool = vec_contains_str(cmds, sub.clone()) || (sub == "set" && (tool == "write" || tool == "all"))
     if !allowed {
         err_line("${prog}: error: argument op: invalid choice: '${sub}' (choose from ${join_cmds(cmds, true)})")
         return 2u8
