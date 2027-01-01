@@ -221,3 +221,31 @@ Blood after collapse: lock open (CreateFile spans.lock) + LockFileEx + sha256/no
 
 - The five spawn-bound losses are one gap (the ~0.5 ms bare floor) plus small per-op work residuals (read guard re-read, lock-key allocations, bcrypt import). Closing them needs the custom-entry toolchain patch (item 1 in BLOOD-BENCH.md remaining gaps) or an upstream release moving the floor; forge-side shaves left are each <0.2 ms and cannot flip the category alone.
 - All other ops hold across both round-5 runs and every round-4 run vs Go/Python; `read_large` flipped to Blood in run 1 (9.17 vs 9.32) and trails by 0.17 ms in run 2 - load noise at the floor.
+
+## Round 6 - custom minimal Windows entry (toolchain patch 0002, swarm lane `entry`)
+
+Goal: take the round-5-deferred custom-entry lever and measure it honestly. Result: **landed** as `toolchain/patches/0002-minimal-windows-entry.patch` (on top of `0001`). Windows executables now enter at Blood-emitted `@blood_min_entry` (`/ENTRY:blood_min_entry`) instead of `mainCRTStartup`. The entry runs the scrt initializer sequence the static CRT requires (`__scrt_initialize_crt` + `__scrt_initialize_onexit_tables` + `_initterm_e` over `.CRT$XI`, which also initializes the security cookie/stdio), calls `__blood_rt_init` directly (the only `.CRT$XCU` global ctor Blood emits - verified by grep over `compiler/`), reconstructs narrow argv/envp in static buffers from `GetCommandLineA`/`GetEnvironmentStringsA` with full MSVC backslash/quote rules (caps: 1023 stored argv slots, 4095 env entries - beyond-cap entries are dropped, not crashed on), calls `@main`, then `fflush(NULL)` + `ExitProcess(rc)`. No scrt argv/env/locale construction, no `exit()` teardown (atexit/onexit handlers registered by CRT init do not run; Blood emits none). `0002` also adds static `-llibucrt`/`-llibvcruntime` to the Windows system libs: with no startup object pulled, their default-library directives never fire, and `-lucrt`/`-lvcruntime` link the *dynamic* import libs instead (measured: facade imports return). GUI-subsystem executables keep the explicit subsystem; `HostExport` keeps `mainCRTStartup`.
+
+### Quantification (C probes first, then Blood A/B)
+
+C probes (clang MSVC target, interleaved python spawn timing, 101 reps): plain MT `main` 8.64 ms vs custom-entry (argv+env parse only) 7.33 ms (-1.30) and custom-entry + CRT calls 7.84 ms (-0.80) - but those CRT calls silently linked the *dynamic* ucrt import lib. With static `libucrt`/`libvcruntime`, a naive custom entry crashes (0xC0000005): `malloc` works lazily, `getenv` crashes (no environ), `_initterm(__xi_a,__xi_z)` called directly crashes (bad range as referenced from a non-CRT TU), `printf` crashes after scrt init alone. The working sequence (markers localize each step): `__scrt_initialize_crt` + `__scrt_initialize_onexit_tables` fixes `getenv`; adding `_initterm_e` over `.CRT$XI` fixes `printf`/`_setmode`/stdio; `.CRT$XC` ctors run via `_initterm` after scrt init. That full sequence in C: 7.23 ms vs plain MT 8.08 ms in the same loop (-0.85).
+
+Blood A/B (101-rep interleaved medians, two runs, MT `0001`-only vs MT+`0002`): read `--help` 6.857 -> 6.075 (-0.78) and 6.672 -> 5.876 (-0.80); bare probe 6.701 -> 5.891 (-0.81) and 6.575 -> 5.706 (-0.87). Rust empty probe in the same loops: 7.33 / 7.06 ms - patched Blood now beats the Rust spawn floor by ~1.2-1.4 ms on `--help`. PE checks: subsystem CUI, imports kernel32 + api-ms-win-core-synch (+ bcrypt on write, ws2_32 delay-import unchanged) - no CRT facades.
+
+### Semantics evidence (all on the patched tool set)
+
+- Smoke (`scripts/build-blood.ps1 -SmokeOnly`): per-tool `--help` rc0, no-args/serve/exec rc2, batch round-trip - all ok.
+- Evals: **197 pass / 0 fail / 6 skip** (`--blood-dir` = patched set).
+- Focused parity vs the `0001`-only MT builds (13 cases: help, read head/tail/check/hash, write small/large, grep, regex replace, glob tree, rc2 refusals): stdout/stderr/rc/file bytes identical (dest-dir names normalized).
+- Trap/backtrace: bare divide-by-zero probe prints identical `blood trap: division_by_zero ... backtrace:` frames and rc 101 under both entries (`__blood_rt_init` direct call preserves the crash filter).
+- Quoted path with spaces (`space dir\\f.txt`) reads identically patched vs current.
+
+### Dead ends / risks recorded
+
+- **Direct `_initterm(__xi_a, __xi_z)` from a custom entry crashes** (0xC0000005 before any output) - the section bounds only resolve correctly inside the scrt objects; hence `__scrt_initialize_crt` + `_initterm_e` (both worked; `_initterm` over xi also worked after scrt init, `_initterm_e` is the canonical scrt call).
+- **Skipping xi entirely** crashes at `_setmode`/stdio first use in the static CRT (dynamic-ucrt probes misleadingly passed - `ucrtbase.dll` self-initializes at loader time).
+- **Skipping scrt init but calling Blood code paths anyway** is not viable: `@main` wrapper calls `_setmode` x3 and the fail-exit path calls `printf`/`fflush`/`_dup2`.
+- **Internal scrt symbols** (`__scrt_initialize_crt`, `__scrt_initialize_onexit_tables`, `__xi_a/__xi_z`, `_initterm_e`) are MSVC-version-specific, not public API. The patch is pinned to the toolchain's MSVC/SDK set and must be revalidated on toolchain bumps; if upstream ever links static CRT itself, delete `toolchain/` as before.
+- Caps (1023 argv / 4095 env) and the 32 KiB command-line buffer are the entry's hard limits; forge/compiler-class CLIs sit orders of magnitude below them. Programs built with the patched compiler also get the entry (including a future self-hosted `blood.exe` rebuild) - the compiler binary itself is seed-built with the *released* compiler, so it keeps the normal CRT entry today.
+- `0001` patch file normalized CRLF -> LF plus `toolchain/patches/.gitattributes` (`*.patch eol=lf`): plain `git apply` of the CRLF patch failed against the LF upstream tree on this host; both patches now apply cleanly in order on pristine `39173b2f` (verified).
+
