@@ -17,7 +17,7 @@ pwsh -NoProfile -File scripts\build-blood.ps1   # builds blood\dist\blood-forge*
 .\blood\dist\blood-forge-read.exe check hello.txt
 ```
 
-No toolchain handy? The GitHub release ships Windows x64 builds of the five tool binaries (unsigned); `v0.2.3` ships a sixth binary, `blood-forge-install.exe`, which installs the tools and generates agent skill files for you (no PATH needed). Download the release assets and skip the build.
+No toolchain handy? The GitHub release ships Windows x64 builds of the five tool binaries (unsigned); plus `blood-forge-install.exe`, a sixth binary that installs the tools and generates agent skill files for you (no PATH needed). Download the release assets and skip the build.
 
 Per-ability binaries (`blood-forge-read.exe`, `-write`, `-regex`, `-glob`) refuse foreign commands rc2; the unified `blood-forge.exe` accepts every command. Repeating the `replace` above refuses rc2 and changes nothing:
 
