@@ -617,6 +617,75 @@ fn lock_offset_of(key: str) -> u64 {
     (v << 3u64) | 8u64
 }
 
+fn lock_lower_b(x: u8) -> u8 {
+    if x >= 65u8 && x <= 90u8 { x + 32u8 } else { x }
+}
+
+fn lock_offset_path(target: str, ldir: LockCtx) -> u64 needs { std.sys.Fs } {
+    let joined: str = if path_is_abs(target.clone()) {
+        target.clone()
+    } else {
+        let base: str = if ldir.cwd.len() > 0u64 {
+            ldir.cwd.clone()
+        } else {
+            match (try std.path.resolve(".")) {
+                .Ok(r) => r,
+                .Err(_) => ".".clone(),
+            }
+        }
+        "${base}\\${target}"
+    }
+    let b: [u8] = joined
+    let n: u64 = b.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.grow(n + 1u64)
+    let fast: bool = true
+    let i: u64 = 0u64
+    if n >= 2u64 && b[1u64] == 58u8 {
+        out.push_byte(lock_lower_b(b[0u64]))
+        out.push_byte(58u8)
+        i = 2u64
+        if i < n && (b[i] == 92u8 || b[i] == 47u8) {
+            out.push_byte(92u8)
+            while i < n && (b[i] == 92u8 || b[i] == 47u8) { i += 1u64 }
+        }
+    } else if n >= 1u64 && (b[0u64] == 92u8 || b[0u64] == 47u8) {
+        out.push_byte(92u8)
+        i = 1u64
+        while i < n && (b[i] == 92u8 || b[i] == 47u8) { i += 1u64 }
+    }
+    let first: bool = true
+    while i < n {
+        while i < n && (b[i] == 92u8 || b[i] == 47u8) { i += 1u64 }
+        let s: u64 = i
+        while i < n && b[i] != 92u8 && b[i] != 47u8 { i += 1u64 }
+        if i > s {
+            let sl: u64 = i - s
+            if (sl == 1u64 && b[s] == 46u8) || (sl == 2u64 && b[s] == 46u8 && b[s + 1u64] == 46u8) {
+                fast = false
+                break
+            }
+            if !first { out.push_byte(92u8) }
+            first = false
+            let k: u64 = s
+            while k < i {
+                out.push_byte(lock_lower_b(b[k]))
+                k += 1u64
+            }
+        }
+    }
+    if !fast {
+        return lock_offset_of(win_norm_path(joined))
+    }
+    let kb: [u8] = out.view_of()
+    let h: [u8; 32] = std.crypto.sha256(kb)
+    let v: u64 = 0u64
+    for j in 0..7u64 {
+        v = (v << 8u64) | h[j].to_u64()
+    }
+    (v << 3u64) | 8u64
+}
+
 fn lock_open(ldir: LockCtx) -> std.os.Fd needs { std.sys.Fs } fails { Oops } {
     let lp: str = "${ldir.dir}\\forgers-locks\\spans.lock"
     let opened: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open(lp.clone(), std.sys.OpenHow.ReadWriteCreate)
@@ -641,7 +710,14 @@ fn lock_open(ldir: LockCtx) -> std.os.Fd needs { std.sys.Fs } fails { Oops } {
 }
 
 fn lock_range(fd: std.os.Fd, key: str) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
-    let off: u64 = lock_offset_of(key)
+    lock_at_offset(fd, lock_offset_of(key))?
+}
+
+fn lock_range_path(fd: std.os.Fd, target: str, ldir: LockCtx) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
+    lock_at_offset(fd, lock_offset_path(target, ldir))?
+}
+
+fn lock_at_offset(fd: std.os.Fd, off: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
     let done: bool = false
     while !done {
         match (try std.sys.Fs.lock(fd, std.os.FlockMode.RangeExclusive { start: off, len: 1u64 })) {

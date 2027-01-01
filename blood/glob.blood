@@ -242,6 +242,59 @@ fn walk_suffix_into(dir: str, rel_prefix: str, out_prefix: str, lit_low: str, mu
     }
 }
 
+fn fast_suffix_lit(segs: Vec<str>) -> (bool, str) {
+    if segs.len() == 2u64 && segs[0u64] == "**" {
+        let seg1: str = segs[1u64].clone()
+        let sb: [u8] = seg1
+        if sb.len() >= 1u64 && sb[0u64] == 42u8 {
+            let litpart: str = seg1[1u64..sb.len()].clone()
+            let lb: [u8] = litpart
+            let has_meta: bool = false
+            for mb in lb {
+                if mb == 42u8 || mb == 63u8 || mb == 91u8 || mb == 93u8 { has_meta = true }
+            }
+            if !has_meta {
+                return (true, ascii_lower(litpart))
+            }
+        }
+    }
+    (false, "".clone())
+}
+
+fn walk_suffix_abs_into(dir: str, lit_low: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    match (try std.sys.Fs.list(dir)) {
+        .Ok(entries) => {
+            for e in entries {
+                if e.kind is std.sys.FileKind.Dir {
+                    if !is_git_name_b(e.name.clone()) {
+                        walk_suffix_abs_into(join_bs(dir.clone(), e.name.clone()), lit_low.clone(), mut out)
+                    }
+                } else if e.kind is std.sys.FileKind.File {
+                    if name_ends_ci(e.name.clone(), lit_low.clone()) {
+                        out.push(join_bs(dir.clone(), e.name.clone()).replace("\\", "/"))
+                    }
+                } else if e.kind is std.sys.FileKind.Symlink {
+                    if name_ends_ci(e.name.clone(), lit_low.clone()) {
+                        let full: str = join_bs(dir.clone(), e.name.clone())
+                        match (try resolve_effective(full.clone())) {
+                            .Ok(r) => match (try std.sys.Fs.stat(r)) {
+                                .Ok(st2) => {
+                                    if st2.kind is std.sys.FileKind.File {
+                                        out.push(full.replace("\\", "/"))
+                                    }
+                                },
+                                .Err(_) => (),
+                            },
+                            .Err(_) => (),
+                        }
+                    }
+                }
+            }
+        },
+        .Err(_) => (),
+    }
+}
+
 fn walk_rels_into(dir: str, rel_prefix: str, mut rels: Vec<str>) needs { std.sys.Fs } {
     match (try std.sys.Fs.list(dir)) {
         .Ok(entries) => {
@@ -475,12 +528,19 @@ fn core_glob(patterns: Vec<str>, root: str) -> Vec<str> needs { std.sys.Fs } {
                 if base.len() == 0u64 {
                     base = "/"
                 }
-                let slow: Vec<str> = lower_strs(suffix)
-                let (fulls, rels): (Vec<str>, Vec<str>) = walk_files(base.clone())
-                for idx5 in 0..fulls.len() {
-                    let tsegs: Vec<str> = lower_strs(rels[idx5].clone().split("/"))
-                    if glob_segs_rec(slow.clone(), 0u64, tsegs, 0u64) {
-                        results.push(fulls[idx5].clone().replace("\\", "/"))
+                let (suffix_fast_a, suffix_lit_a): (bool, str) = fast_suffix_lit(suffix.clone())
+                if suffix_fast_a {
+                    if !is_git_name_b(base_name(base.clone())) {
+                        walk_suffix_abs_into(base.clone(), suffix_lit_a.clone(), mut results)
+                    }
+                } else {
+                    let slow: Vec<str> = lower_strs(suffix)
+                    let (fulls, rels): (Vec<str>, Vec<str>) = walk_files(base.clone())
+                    for idx5 in 0..fulls.len() {
+                        let tsegs: Vec<str> = lower_strs(rels[idx5].clone().split("/"))
+                        if glob_segs_rec(slow.clone(), 0u64, tsegs, 0u64) {
+                            results.push(fulls[idx5].clone().replace("\\", "/"))
+                        }
                     }
                 }
             }
@@ -524,24 +584,7 @@ fn core_glob(patterns: Vec<str>, root: str) -> Vec<str> needs { std.sys.Fs } {
                 prefix_out.push("../")
             }
         }
-        let suffix_fast: bool = false
-        let suffix_lit: str = "".clone()
-        if rest.len() == 2u64 && rest[0u64] == "**" {
-            let seg1: str = rest[1u64].clone()
-            let sb: [u8] = seg1
-            if sb.len() >= 1u64 && sb[0u64] == 42u8 {
-                let litpart: str = seg1[1u64..sb.len()].clone()
-                let lb: [u8] = litpart
-                let has_meta: bool = false
-                for mb in lb {
-                    if mb == 42u8 || mb == 63u8 || mb == 91u8 || mb == 93u8 { has_meta = true }
-                }
-                if !has_meta {
-                    suffix_fast = true
-                    suffix_lit = ascii_lower(litpart)
-                }
-            }
-        }
+        let (suffix_fast, suffix_lit): (bool, str) = fast_suffix_lit(rest)
         if suffix_fast {
             if !is_git_name_b(base_name(base2.clone())) {
                 walk_suffix_into(base2.clone(), "".clone(), prefix_out.clone(), suffix_lit.clone(), mut results)

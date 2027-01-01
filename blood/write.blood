@@ -1716,7 +1716,7 @@ fn core_file_op(op: Op, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Clock 
     }
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range(lk, lock_key_of(path.clone(), ldir.clone()))?
+    lock_range_path(lk, path.clone(), ldir.clone())?
     let st: FileState = state_for(path)?
     let found: u64 = apply_to_state(mut st, op)?
     write_atomic(st.path, st.current, st.backup, st.sync, st.enc, st.orig_raw, st.existed)?
@@ -2733,7 +2733,7 @@ fn do_batch_run(run: BatchRun) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
 fn strip_bom_one(p: str, ldir: LockCtx) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range(lk, lock_key_of(p.clone(), ldir.clone()))?
+    lock_range_path(lk, p.clone(), ldir.clone())?
     let raw: Vec<u8> = rd_bytes(p)?
     if has_any_bom(raw) {
         let dec: Decoded = decode_raw(raw, p)?
@@ -3048,7 +3048,7 @@ fn h_replace(args: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.St
     op.count_only = map_has_bool(bools, "--dry-run")
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
+    lock_range_path(lk, op.path.clone(), ldir.clone())?
     let (st, found): (FileState, u64) = apply_single_opt(op, false)?
     if map_has_bool(bools, "--dry-run") {
         out_str("${op.path}: dry-run OK, ${found} replacement(s) would apply\n")
@@ -3080,7 +3080,7 @@ fn h_set(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, std
     op.sync = !map_has_bool(bools, "--no-fsync")
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
+    lock_range_path(lk, op.path.clone(), ldir.clone())?
     let (st, _found): (FileState, u64) = apply_single(op)?
     if map_has_bool(bools, "--dry-run") {
         out_str("${op.path}: dry-run OK, would set ${op.key}\n")
@@ -3161,7 +3161,7 @@ fn h_write(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, s
     let src_len: u64 = if byte_cand { rawsrc.len() } else { src.len() }
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
+    lock_range_path(lk, op.path.clone(), ldir.clone())?
     if kind == "write" && op.hash_prefix.len() == 0u64 && !op.backup && dest_fresh(op.path.clone()) {
         if byte_cand {
             let rb: [u8] = rawsrc
