@@ -812,6 +812,56 @@ fn write_atomic_bytes(path: str, data_vec: Vec<u8>, backup: bool, sync: bool, or
         }
     }
 }
+
+// One lstat proves the fresh-dest case: Fs.stat is lstat-shaped (it reports
+// Symlink kind), so Ok(any kind) means something is there and Err means the
+// path is absent and not a symlink. Callers hold the per-target lock, so the
+// proven state cannot change under them.
+fn dest_fresh(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(_) => false,
+        .Err(_) => true,
+    }
+}
+
+// Atomic write to a dest already proven absent (and non-symlink) under the
+// lock: no backup, no hardlink branch and no re-stat apply. Try the staged
+// write first; only a failure (e.g. missing parent) pays mkdirs_parent plus
+// one retry, whose error is the one reported.
+fn write_fresh_bytes(path: str, data: [u8], sync: bool) -> () needs { std.sys.Fs } fails { Oops } {
+    if sync {
+        match (try std.sys.Fs.write_durable(path.clone(), data, std.os.SyncMode.Stable)) {
+            .Ok(_) => return (),
+            .Err(_) => (),
+        }
+        mkdirs_parent(path.clone())
+        match (try std.sys.Fs.write_durable(path.clone(), data, std.os.SyncMode.Stable)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+        return ()
+    }
+    match (try std.sys.Fs.write_atomic(path.clone(), data)) {
+        .Ok(_) => return (),
+        .Err(_) => (),
+    }
+    mkdirs_parent(path.clone())
+    match (try std.sys.Fs.write_atomic(path.clone(), data)) {
+        .Ok(_) => (),
+        .Err(e) => fail Oops { msg: "$e" },
+    }
+}
+
+fn write_atomic_fresh(path: str, text: str, sync: bool) -> () needs { std.sys.Fs } fails { Oops } {
+    let data: [u8] = if str_has_feff_bom(text) {
+        let tb: [u8] = text
+        tb[3..tb.len()]
+    } else {
+        let tb2: [u8] = text
+        tb2
+    }
+    write_fresh_bytes(path, data, sync)?
+}
 struct FileState {
     path: str,
     existed: bool,

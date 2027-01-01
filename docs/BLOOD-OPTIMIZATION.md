@@ -193,3 +193,31 @@ Run 3 (errors 0, parity all True): Blood wins startup_help (11.76 vs Rust 12.02)
 Evals: **197 pass / 0 fail / 6 skip** on the final MT set (also smoke per-tool ok via build-blood-dev). Bench provenance fixed this round: harness `BLOOD_EXE` env override records the patched fingerprint (#85370822) - runs 1-2 initially mis-recorded the installed release fingerprint; run 3 (committed) used the override.
 
 Remaining gap to 8/8 vs Rust: write_small (~1.7 ms: spawn residual + lock/stat/atomic op overhead) and load-noise parity on read_small/read_large/glob. Next levers in order: (1) write_small stat-collapse fast path, (2) custom minimal CRT entry in the toolchain patch, (3) upstream adopting static-CRT linking (then delete toolchain/).
+
+
+## Round 5 - write stat-collapse + read guard scan; spawn floor stands (2027-01-01)
+
+Goal: win the last three ops vs Rust (read_small, read_large, write_small) and hold all 8 across runs. Result after two honest 15-rep bench runs on a quiet host (run 2 committed): Blood vs Rust 3W/5L both runs; vs Go 7W/1L then 8/8; vs Python 8/8 both. Wins: write_large, regex_search, regex_replace (run 2 also vs Go). Losses are the five spawn-bound ops by 0.08-1.32 ms. Evals **197 pass / 0 fail / 6 skip**; bench parity byte-identical, errors 0, both runs.
+
+### Landed
+
+1. **write_small stat-collapse** (`blood/common.blood` `dest_fresh`/`write_fresh_bytes`/`write_atomic_fresh`, `blood/write.blood` `h_write`): the fresh-dest path paid exists+lstat+read_link, a re-stat in forge `write_atomic`, and `mkdirs_parent`'s parent-exists probe. One lstat-shaped `Fs.stat` now proves absent-and-not-symlink under the held per-target lock (state cannot change meanwhile), and the staged write is attempted first with `mkdirs_parent`+retry only on failure. SPEC atomicity (temp+rename) untouched - a direct single-open write was considered and rejected on SPEC grounds ("Writes are atomic: temp file in the same directory + rename over target"), same staging Rust/Go use. write_small gap vs Rust: +1.19 ms (run 1), +0.87 ms (run 2), vs ~1.7 ms in every round-4 run.
+2. **Read guard scan** (`blood/read.blood`): NUL byte loop -> `std.bytes.find_byte`, identical guard refusals.
+
+Local interleaved A/B (31 reps, pre-bench): gaps blood-rust startup_help +0.29, read_small +0.68, read_large +0.54, write_small +0.76 ms - i.e. read/write work gaps of ~0.25-0.47 ms over the shared floor gap.
+
+### Experiments that lost / were deferred (measured, not kept) - round 5
+
+- **Delay-load `api-ms-win-core-synch-l1-2-0.dll`** (bare probe, package ld_flags; also combined with ws2_32): 101-rep interleaved medians vs bare MT baseline +0.28 ms / +0.04 ms - neutral. Not taken (loader already resolves the apiset cheaply; same pattern as round-4 vcruntime140).
+- **`/ENTRY:main` via package ld_flags**: rejected by upstream's fail-closed ld_flags validator ("is not allowed in 'ld_flags'"). A custom minimal entry therefore requires a toolchain patch (0002) with compiler seed-build + std-store rebuild.
+- **Custom minimal entry / ExitProcess tail**: not attempted this round. Round-4 ablation put the env/argv-copy part at <0.1 ms; the exit side (`push_entry_main_tail` ends `fflush` + `ret i32 ec` - patching to `ExitProcess(ec)` would skip scrt `exit` teardown) is unmeasured. Deferred: rebuild cycle + TLS/onexit/`_setmode` pioinfo init must be revalidated (envp reconstruction is the risky part - `std.rt.env_at` reads only the `@__blood_environ` store from scrt's envp), against an expected sub-0.3 ms gain that cannot by itself flip read_small (+0.56..+1.27) or glob_tree (+0.27..+1.32).
+- **Bare-probe floor** (round 5, 101/61-rep interleaved): bare MT Blood trails Rust `read --help` by 0.55-0.83 ms median; the real read tool's `--help` trails by only 0.08-0.56 ms in bench runs (bare probe's Env loop + Tasks.Live provide is its own overhead; app help path ≈ floor).
+
+### Write-path syscall count (bench write_small, honest accounting)
+
+Blood after collapse: lock open (CreateFile spans.lock) + LockFileEx + sha256/norm key compute + 1 stat (dest_fresh) + std staged write (temp_seed nonce - BCryptGenRandom via statically-imported bcrypt.dll on the write tool - + CreateNew temp + WriteFile + close + rename) ≈ 8 syscalls + 1 crypto RNG call. Rust: 3 stats (exists/symlink_metadata/parent) + multi-link probe (open fails fast on absent dest) + temp create/write/rename + LockFileEx on a once-opened global handle. SPEC lock+atomic semantics are identical; the residual gap is floor (~0.5 ms) + lock-key/nonce/staged-write overhead (~0.1-0.3 ms), not missing semantics.
+
+### Remaining gaps (round 5 close)
+
+- The five spawn-bound losses are one gap (the ~0.5 ms bare floor) plus small per-op work residuals (read guard re-read, lock-key allocations, bcrypt import). Closing them needs the custom-entry toolchain patch (item 1 in BLOOD-BENCH.md remaining gaps) or an upstream release moving the floor; forge-side shaves left are each <0.2 ms and cannot flip the category alone.
+- All other ops hold across both round-5 runs and every round-4 run vs Go/Python; `read_large` flipped to Blood in run 1 (9.17 vs 9.32) and trails by 0.17 ms in run 2 - load noise at the floor.

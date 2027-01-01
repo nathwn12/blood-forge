@@ -40,11 +40,7 @@ fn stream_guard_ok(fd: std.os.Fd, size: u64) -> (bool, u64) needs { std.sys.Fs }
         return (false, 0u64)
     }
     let start0: u64 = if n >= 3u64 && b[0u64] == 239u8 && b[1u64] == 187u8 && b[2u64] == 191u8 { 3u64 } else { 0u64 }
-    let i: u64 = start0
-    while i < n {
-        if b[i] == 0u8 { return (false, 0u64) }
-        i += 1u64
-    }
+    if std.bytes.find_byte(b, start0, n, 0u8) < n { return (false, 0u64) }
     match (try std.text.from_utf8_slice(b[start0..n])) {
         .Ok(_) => (true, start0),
         .Err(_) => (false, 0u64),

@@ -3162,23 +3162,12 @@ fn h_write(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, s
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
     lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
-    if kind == "write" && op.hash_prefix.len() == 0u64 && !op.backup && !exists_b(op.path.clone()) && !lstat_ok(op.path.clone()) && !is_symlink_b(op.path.clone()) {
+    if kind == "write" && op.hash_prefix.len() == 0u64 && !op.backup && dest_fresh(op.path.clone()) {
         if byte_cand {
             let rb: [u8] = rawsrc
             let byte_ok: bool = !has_any_bom(rawsrc) && is_valid_utf8(rawsrc) && std.bytes.find_byte(rb, 0u64, rb.len(), 13u8) >= rb.len()
             if byte_ok {
-                mkdirs_parent(op.path.clone())
-                if op.sync {
-                    match (try std.sys.Fs.write_durable(op.path.clone(), rb, std.os.SyncMode.Stable)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail Oops { msg: "$e" },
-                    }
-                } else {
-                    match (try std.sys.Fs.write_atomic(op.path.clone(), rb)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail Oops { msg: "$e" },
-                    }
-                }
+                write_fresh_bytes(op.path.clone(), rb, op.sync)?
                 out_str("${op.path}: written (${rb.len()} bytes, no BOM)\n")
                 return 0u8
             }
@@ -3186,7 +3175,7 @@ fn h_write(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, s
         }
         let final_text: str = file_nl_of(move src, false)
         check_json_path(op.path.clone(), final_text)?
-        write_atomic(op.path.clone(), final_text, false, op.sync, EncKind.Utf8, Vec.new(), false)?
+        write_atomic_fresh(op.path.clone(), final_text, op.sync)?
         out_str("${op.path}: written (${final_text.len()} bytes, no BOM)\n")
         return 0u8
     }
