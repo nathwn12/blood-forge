@@ -1383,7 +1383,7 @@ struct LitTpl {
 }
 
 fn rx_literal_template(rx: Regex) -> Option<LitTpl> {
-    let prog: Vec<RInstr> = rx.prog.clone()
+    let prog: Vec<RInstr> = rx.prog
     let n: u64 = prog.len()
     if n < 2u64 { return .None }
     match prog[n - 1u64] {
