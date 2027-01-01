@@ -22,7 +22,7 @@ _Median ms per CLI invocation. Full spread (min/max/stdev), raw runs and binary 
 - Blood vs Rust: **8/8 wins** this run.
 - Blood vs Go: **8/8 wins** this run.
 - Blood vs Python: **8/8 wins** this run.
-- Three 15-rep runs of the `eadfde1` binaries all produced 8/8 Blood wins; the committed run is the clean-tree run.
+- The committed clean-tree 15-rep run produced 8/8 Blood wins.
 - Binary sizes (bytes): glob 476160 / read 494080 / regex 1252352 / write 1312256 (per-tool), forge 1497600 (unified), install 540672. Tool pins are in `benchmarks.json`.
 
 ## Variance note

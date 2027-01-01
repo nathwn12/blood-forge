@@ -16,16 +16,16 @@ editblood.exe / edit.py) and the `serve` surface remain retired; the
 contract sections below are unchanged by the per-ability split or the
 blood-forge rebrand.
 
-> **Verification status (2027-01-01, round 7):** Blood suite
-> `python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
+> **Verification status (2027-01-01, round 6 completion):** Blood
+> suite `python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
 > 0 xfail / 0 xpass / 6 skip. Honest bench
 > `python evals/bench/run_honest_bench.py --reps 15` (run
-> 2027-01-01T14:13:48+00:00, committed `BENCHMARKS.md` /
+> 2027-01-01T18:20:01+00:00, head `eadfde1`, committed `BENCHMARKS.md` /
 > `benchmarks.json` / `benchmarks.csv`): errors=0, output parity
 > identical on all 7 parity-checked ops, **Blood wins all 8 ops**
-> vs Rust/Go/Python (spawn floor 9.279 ms vs Rust 10.385 / Go
-> 14.155 / Python 42.004; full medians and the four-run variance
-> note in `docs/BLOOD-BENCH.md`). Per-tool `--help` exits rc0 on
+> vs Rust/Go/Python (spawn floor 10.161 ms vs Rust 11.493 / Go
+> 17.335 / Python 45.916; full medians and host-load spread note in
+> `docs/BLOOD-BENCH.md`). Per-tool `--help` exits rc0 on
 > all 17 installed tool files (5 Blood incl. the unified binary,
 > 4 Rust, 4 Go, 4 Python shims; no-args rc2). See `evals/README.md`
 > to reproduce the evals. Canonical bench binaries use the patched

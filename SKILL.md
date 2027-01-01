@@ -19,8 +19,8 @@ description: Guarded, atomic file read/write/regex/glob tools, Blood product wit
 | regex replace (count=1, 12 MB copy) | Blood | 40.441 ms | Go 51.302 ms / Rust 143.126 ms |
 
 Blood won all 8 operations in the committed clean-tree 15-rep run after the
-round-6 optimizations (and in two earlier 15-rep runs of the same binaries).
-The committed run had wide host-load spread on the write ops (detailed in
+round-6 optimizations. The committed run had wide host-load spread on the write
+ops (detailed in
 [BENCHMARKS.md](BENCHMARKS.md) and [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md));
 `regex_replace` reads/stages/fsyncs the 12 MB copy on both sides, so re-run
 the bench before quoting a single load-wave median. Python pays a ~44 ms spawn
