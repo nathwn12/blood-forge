@@ -3,7 +3,9 @@
 Four abilities: per-ability tools `read`, `write`, `regex`, `glob` as
 Blood `blood-forge-{read,write,regex,glob}.exe`, plus the unified Blood
 `blood-forge.exe` (all commands, no ability gate; added 2027-01-01, see
-docs/BLOOD-FORGE-DESIGN.md) — `scripts/build-blood.ps1` builds all five.
+docs/BLOOD-FORGE-DESIGN.md) - `scripts/build-blood.ps1` builds all six
+(the five tools plus `blood-forge-install.exe`, the 0.2.1 harness installer;
+the installer is a setup CLI and adds no commands or abilities to this contract).
 Rust `editrs-{read,write,regex,glob}.exe`, Go `edit-{read,write,regex,glob}.exe`
 and Python `edit-{read,write,regex,glob}.py` shims over `forgers_pkg` are
 benchmark baselines implementing the same contract (baselines/README.md).
@@ -14,17 +16,23 @@ editblood.exe / edit.py) and the `serve` surface remain retired; the
 contract sections below are unchanged by the per-ability split or the
 blood-forge rebrand.
 
-> **Verification status (2026-12-29, this run):** per-home suites
-> 197 pass / 0 fail / 0 xfail / 6 skip x 4 engines
-> (`evals/parity-matrix.md`); differential seed 20261229 full run
-> 960 engine-ops, 0 divergences (`--quick` 240, 0 divergences);
-> adversarial `--quick` 76 pass / 0 fail, full 152 pass / 0 fail
-> (`factory/proof/wave2/probe-t4.md`); benchmarks
-> `BENCHMARKS.md` / `benchmarks.json` (2026-12-30 honest run, 9 reps,
-> errors=0; Rust wins 7/8 ops, Go wins regex_replace, Blood 0/8 — the
-> 2026-12-29 `evals/bench/` run is superseded). Per-tool `--help` exits
-> rc0 on all 16 tools (no-args rc2), verified live. See
-> `evals/README.md` to reproduce the evals.
+> **Verification status (2027-01-01, round 7):** Blood suite
+> `python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
+> 0 xfail / 0 xpass / 6 skip. Honest bench
+> `python evals/bench/run_honest_bench.py --reps 15` (run
+> 2027-01-01T14:13:48+00:00, committed `BENCHMARKS.md` /
+> `benchmarks.json` / `benchmarks.csv`): errors=0, output parity
+> identical on all 7 parity-checked ops, **Blood wins all 8 ops**
+> vs Rust/Go/Python (spawn floor 9.279 ms vs Rust 10.385 / Go
+> 14.155 / Python 42.004; full medians and the four-run variance
+> note in `docs/BLOOD-BENCH.md`). Per-tool `--help` exits rc0 on
+> all 17 installed tool files (5 Blood incl. the unified binary,
+> 4 Rust, 4 Go, 4 Python shims; no-args rc2). See `evals/README.md`
+> to reproduce the evals. Canonical bench binaries use the patched
+> dev toolchain (`toolchain/build-toolchain.ps1` +
+> `scripts/build-blood-dev.ps1`: `blood 0.0.30 (#5d27ccc9, store
+> vintage #2e62482c)`); `scripts/build-blood.ps1` is the stock
+> released-0.0.30 build.
 
 ## Default engine
 
@@ -132,9 +140,12 @@ blood-forge rebrand.
   `edit-regex.exe`, and `edit-glob.exe` in `go/dist/` (stdlib only;
   `go build ./cmd/...` from `go/`). Go binary: go.exe from a Go 1.27+
   install (prepend its bin directory to PATH).
-- Blood: per-ability binaries `editblood-read.exe`, `editblood-write.exe`,
-  `editblood-regex.exe`, and `editblood-glob.exe` in `blood/dist/`
-  (built by `scripts/build-blood.ps1`, which refuses tracked paths).
+- Blood (the product): unified `blood-forge.exe` (all commands) plus
+  per-ability `blood-forge-{read,write,regex,glob}.exe` in `blood/dist/`
+  (built by `scripts/build-blood.ps1`, which refuses tracked paths; the
+  canonical bench build is `scripts/build-blood-dev.ps1` on the patched
+  dev toolchain — see Verification status above). The old `editblood-*`
+  names are retired (historical notes below predate the rebrand).
 - Python: per-ability shims `edit-read.py`, `edit-write.py`,
   `edit-regex.py`, and `edit-glob.py` in `python/`, stdlib only, each a
   thin entry over the shared `python/forgers_pkg/` package (run as
@@ -177,13 +188,13 @@ Verified lead-side per wrapper: headline probe (CRLF/no-NL apply byte-exact, JSO
 - Hardlink-aware writes: when the resolved target has nlink > 1, writes happen in place (same inode; every linked name sees the new bytes; nlink preserved) instead of temp+rename. Backup still lands beside the target. Applies after symlink resolution.
 - Regex parity: Python is the full-regex oracle (backreferences `\1`-`\9` match; `\k<name>` translated to `(?P=name)` outside character classes). Rust hand engine: backreferences (`\1`, `\k<n>`) refuse clean rc2 `unsupported regex construct: backreference`; lookahead/lookbehind supported with true semantics. Go (RE2) and Blood (RE2 subset): backreferences and lookahead refuse clean rc2 naming the construct. grep on invalid-UTF-16 files skips them (rc1 alone, rc0 when another file matches) in all builds.
 - Blood phase-3.5 perf (shipped build: `blood build editblood.main -o editblood.exe --release --opt 3 --lto thin`): serve round-trip fixed by replacing the 2ms `recv_timeout` polling leader with inline sync handling + blocking channel recv - in-process ping p50 2.54ms -> 0.022ms; lead-measured client ping ~0.05ms (Rust parity), sequential serve replaces ~1.9x faster than pre-fix Blood (gauntlet T5 199.42ms -> 57.30ms), backup no longer re-reads the file from disk. Spawn/cold unchanged (~8.6-9.5ms, runtime-startup bound). Blood write sync path is the durable staged write (temp + fsync + rename); on Windows dir-sync is a no-op and Ordered==Stable, so no double-sync cost.
-- Known limits at v4: Blood spawn remains runtime-bound behind Rust/Go; Blood float rendering may differ in extremes; YAML has no structured set op in any build (text ops work); TOML `[[array]]` key targets unsupported in all builds. Retired with the per-tool split (verified live on the current per-tool builds): the monolith Blood `run` op (exit codes wrapping at u8) and the Blood `--help`-exits-2 limit no longer exist — per-tool `--help` is rc0 on all 16 tools and no-args is rc2.
+- Known limits at v4: Blood spawn remains runtime-bound behind Rust/Go; Blood float rendering may differ in extremes; YAML has no structured set op in any build (text ops work); TOML `[[array]]` key targets unsupported in all builds. Retired with the per-tool split (verified live on the current per-tool builds): the monolith Blood `run` op (exit codes wrapping at u8) and the Blood `--help`-exits-2 limit no longer exist — per-tool `--help` is rc0 on all per-tool binaries and no-args is rc2.
 
 ## Phase-5 Blood perf + lead re-race (v5, measured 2026-12-25)
 
 - Phase-5 Blood changes: grep literal fast path, detached `spawn_io` for run-op, single-lstat write path, mkdirs fast-check, single-pass replace, serve ping fast path. Rejected after measurement: lazy PoolTasks, PGO, `--opt z`, `--lto full`, sequential S4.
 - Lead verification (fresh gauntlet A1-A9 9/9 for all four + quiet sequential race, `results/speed-race.json`, errors=0): Rust wins 7/10 — S1 spawn 7.265 vs Blood 8.935, S2 cold-single 6.105 vs 8.436, S3 batch-seq-diff 6.111 vs 8.492, S4 batch-parallel 24.581 vs 33.036, S5 batch-seq-nodiff 6.364 vs 9.107, S7 daemon-hash 4.172 vs 4.573, S10 ping p50 0.059 vs 0.065. Blood wins S9 cold grep outright (10.921 ms; blood-old baseline 148.863, a 13.6x gain; Rust 98.421) and beats Rust on S6 daemon replaces (22.703 vs 23.272; Go wins the category at 21.212) and S8 daemon run-op (165.808 vs 168.534; Python wins at 160.262). Blood vs its own pre-fix baseline: S6 4.58x, S7 16.3x, S8 1.52x, S10 39.3x.
-- The phase-5 builder's sweep claim did not reproduce: its Blood medians mostly matched the lead re-race (S3 8.544 claimed vs 8.492 measured; S9 10.882 vs 10.921; S6 22.901 vs 22.703), but its Rust comparators (spawn 6.614, cold-single 8.401) did not hold under a quiet sequential re-race (7.265 / 6.105). Verdict: no sweep. Rust remained the default engine and Python the fallback at that time (the default is Rust again after the 2026-12-26 hunt-final sweep; see Default engine at the top); the installed default binary was unchanged by that wave. Superseded for current per-tool builds by `BENCHMARKS.md` (2026-12-30 honest run: Rust wins 7/8 ops, Go wins only regex_replace, Blood 0/8).
+- The phase-5 builder's sweep claim did not reproduce: its Blood medians mostly matched the lead re-race (S3 8.544 claimed vs 8.492 measured; S9 10.882 vs 10.921; S6 22.901 vs 22.703), but its Rust comparators (spawn 6.614, cold-single 8.401) did not hold under a quiet sequential re-race (7.265 / 6.105). Verdict: no sweep. Rust remained the default engine and Python the fallback at that time (the default is Rust again after the 2026-12-26 hunt-final sweep; see Default engine at the top); the installed default binary was unchanged by that wave. Superseded for current builds by the 2027-01-01 round-7 honest bench (`BENCHMARKS.md` / `docs/BLOOD-BENCH.md`: Blood wins all 8 ops).
 - Phase-6 flag probe (lead re-measured 2026-12-25, quiet sequential spawn medians x15, same window): current `--opt 3 --lto thin` 6.843–6.924 ms (1,264,128 B); `--opt z --lto thin` 7.382 ms (971,776 B); `--opt s --lto thin` 7.314 ms (986,112 B); `--opt 3 --lto full` 6.937 ms (1,238,528 B); Rust comparator 4.879 ms. Smaller binaries spawn slower; LTO-full is a tie within noise. No flag variant is adopted — the spawn/cold gap is runtime-startup bound, not codegen bound. Cold-single Blood work itself (cold minus spawn ~1.3 ms) is already at or below Rust's (~1.6 ms); the entire cold gap is startup.
 
 ## Expansion v6 (glob, directory grep, regex)
@@ -207,7 +218,7 @@ Engine limits (blood): RE2 subset (capture-tracking VM) — PATTERN backreferenc
 - Strict tail: once the required positionals are filled, an unknown dash token fails with exit 2 naming the unknown flag and leaves every file untouched. A missing required positional also fails with exit 2, and extra positionals beyond the fixed arity fail with exit 2.
 - Variadic commands (`grep`, `glob`, `hash`, `check`): dash-leading values require the `--` separator; before `--`, an unknown dash token fails with exit 2 as before, while known flags (`grep -i`, `--glob`, `--max`, `--root`, and the rest) still parse anywhere before `--`. For `grep`, PATTERN is a fixed first slot, so the arity-literal rule above applies to PATTERN only and the FILE tail follows this variadic rule.
 - A single `-` token keeps its existing meaning for each command (for example `batch` with `-` as the ops source still reads the payload from stdin).
-- `--help` behavior is unchanged in this wave. (Current per-tool state, verified live: `--help` exits rc0 on all 16 tools in all four engines, no-args exits rc2.)
+- `--help` behavior is unchanged in this wave. (Per-tool state at that time, verified live: `--help` exits rc0 on all per-tool binaries in all four engines, no-args exits rc2. Blood now also ships the unified `blood-forge.exe`.)
 
 ## Batch --no-backup/--no-fsync fix (v6.2 opt wave)
 
@@ -227,4 +238,4 @@ In the 2026-12-25 Blood challenge wave only `blood/main.blood` changed (the pack
 
 ## Hail-mary sweep note
 
-In the 2026-12-25 hail-mary wave every wrapper was tuned in place against a new 29-category warm-fixture bench (`results/hailmary/bench.py`; `baseline.json` before, `after.json` after, identical sequential protocol, errors 0), with correctness held by the gauntlet and a 55-case per-wrapper parity oracle (`results/hailmary/parity.py`, goldens in `parity-golden.json` — an optimization must not drift any wrapper from its golden behavior, including where engines legitimately diverge). Protocol correction: the speed-race regen-per-run fixtures measure first-touch OS filter scan on this host (~170 ms per 1.9MB freshly written corpus in a pure-Python read, identical for every contender), so hail-mary fixtures are warm-read by the harness before timing; `results/speed-race.json` is retained as the historical pre-hail-mary run. Rust gained a regex-grep literal-prefix prefilter over the decoded text (bigfile regex-grep 701.257 ms → 15.888 ms), regex-replace match-start prefix candidates plus Rc-shared capture state, BCrypt SHA-256 via dynamic load with the hand implementation as fallback (output verified byte-identical against hashlib), serve read-miss pass elimination (51.214 ms → 12.000 ms) including a corrected UNCHANGED-stub total line count, precompiled glob segment matchers (serve glob 31.301 ms → 2.947 ms), a waiter-thread serve run-op replacing the 5 ms poll loop, and removal of a discarded full encode on cold replace/regex. Go gained whole-content bytes.Index literal grep and a LiteralPrefix regex prefilter gated to the plain UTF-8 tier with an exotic-break fallback (literal bigfile 51.860 ms → 19.598 ms), a chunked mid-window stream reader, a serve read-miss derived from the raw bytes already read (57.135 ms → 15.119 ms), and batch encode/Abs trims; a GOGC A/B measured flat and was not coded. Blood gained a bounded \r search in the stream reader and literal grep (cold read-mid 35.561 ms → 11.679 ms), cap early-exits, a whole-content literal-prefix regex-grep scan (77.763 ms → 14.482 ms, category best), single-sniff decode, and serve-regex prefix/name hoists. Python gained single-decode sniffing, bytes literal/regex grep behind ASCII/tier/anchor gates with per-line oracle fallbacks (the exotic-break gate is one bytes.translate pass, deliberately not a regex import on cold paths), chunked windowed reads retaining only window chunks, glob segment precompilation with prefix-carrying walks, and single-pass regex subn; its fused serve-meta window was measured no-net-win once gate counts were priced in and reverted. Python interpreter startup was excluded from this wave by owner direction. Category wins after the wave: Rust 17, Go 6, Blood 6, Python 0 of 29 (Python steady-state work improved 1.3×–2.9×). Remaining named floors: process spawn on cold categories, per-file temp-write/close/rename in batch50 (~1.3 ms per write), spec-default sync on serve replaces, and whole-file SHA-256 on serve read misses. Known unoptimized surfaces left as-is: Blood batch dry-run diff emission on huge files, Python unified_diff without prefix/suffix trim on huge batch diffs, and Rust serve-regex on dense-match files. Strobe paired A/B was not rerun (the retained strobe build expects a TypeScript bench harness not in the repo); before/after medians use the identical protocol. Superseded for current per-tool builds by `BENCHMARKS.md` (2026-12-30 honest run).
+In the 2026-12-25 hail-mary wave every wrapper was tuned in place against a new 29-category warm-fixture bench (`results/hailmary/bench.py`; `baseline.json` before, `after.json` after, identical sequential protocol, errors 0), with correctness held by the gauntlet and a 55-case per-wrapper parity oracle (`results/hailmary/parity.py`, goldens in `parity-golden.json` — an optimization must not drift any wrapper from its golden behavior, including where engines legitimately diverge). Protocol correction: the speed-race regen-per-run fixtures measure first-touch OS filter scan on this host (~170 ms per 1.9MB freshly written corpus in a pure-Python read, identical for every contender), so hail-mary fixtures are warm-read by the harness before timing; `results/speed-race.json` is retained as the historical pre-hail-mary run. Rust gained a regex-grep literal-prefix prefilter over the decoded text (bigfile regex-grep 701.257 ms → 15.888 ms), regex-replace match-start prefix candidates plus Rc-shared capture state, BCrypt SHA-256 via dynamic load with the hand implementation as fallback (output verified byte-identical against hashlib), serve read-miss pass elimination (51.214 ms → 12.000 ms) including a corrected UNCHANGED-stub total line count, precompiled glob segment matchers (serve glob 31.301 ms → 2.947 ms), a waiter-thread serve run-op replacing the 5 ms poll loop, and removal of a discarded full encode on cold replace/regex. Go gained whole-content bytes.Index literal grep and a LiteralPrefix regex prefilter gated to the plain UTF-8 tier with an exotic-break fallback (literal bigfile 51.860 ms → 19.598 ms), a chunked mid-window stream reader, a serve read-miss derived from the raw bytes already read (57.135 ms → 15.119 ms), and batch encode/Abs trims; a GOGC A/B measured flat and was not coded. Blood gained a bounded \r search in the stream reader and literal grep (cold read-mid 35.561 ms → 11.679 ms), cap early-exits, a whole-content literal-prefix regex-grep scan (77.763 ms → 14.482 ms, category best), single-sniff decode, and serve-regex prefix/name hoists. Python gained single-decode sniffing, bytes literal/regex grep behind ASCII/tier/anchor gates with per-line oracle fallbacks (the exotic-break gate is one bytes.translate pass, deliberately not a regex import on cold paths), chunked windowed reads retaining only window chunks, glob segment precompilation with prefix-carrying walks, and single-pass regex subn; its fused serve-meta window was measured no-net-win once gate counts were priced in and reverted. Python interpreter startup was excluded from this wave by owner direction. Category wins after the wave: Rust 17, Go 6, Blood 6, Python 0 of 29 (Python steady-state work improved 1.3×–2.9×). Remaining named floors: process spawn on cold categories, per-file temp-write/close/rename in batch50 (~1.3 ms per write), spec-default sync on serve replaces, and whole-file SHA-256 on serve read misses. Known unoptimized surfaces left as-is: Blood batch dry-run diff emission on huge files, Python unified_diff without prefix/suffix trim on huge batch diffs, and Rust serve-regex on dense-match files. Strobe paired A/B was not rerun (the retained strobe build expects a TypeScript bench harness not in the repo); before/after medians use the identical protocol. Superseded for current builds by the 2027-01-01 round-7 honest bench (`BENCHMARKS.md` / `docs/BLOOD-BENCH.md`).

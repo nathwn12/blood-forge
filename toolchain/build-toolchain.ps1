@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
 Builds the patched Blood dev toolchain used for the canonical bench binaries:
-upstream anomalyco/blood at a pinned commit + patches/*.patch (static CRT link).
+upstream anomalyco/blood at a pinned commit + patches/*.patch (static CRT link
++ minimal Windows entry; see toolchain/README.md).
 
 .DESCRIPTION
 Steps (Windows bootstrap, per upstream docs/windows-bootstrap.md):
@@ -12,8 +13,9 @@ Steps (Windows bootstrap, per upstream docs/windows-bootstrap.md):
   5. Emit OutDir\blood-dev-mt.exe, OutDir\std-store\, OutDir\bin\blood.exe (shim
      copy so bench provenance reports the patched compiler fingerprint).
 
-Recorded round-4 fingerprint for commit 39173b2f + 0001 patch:
-  blood 0.0.30 (#85370822, store vintage #2e62482c)
+Recorded fingerprints for commit 39173b2f:
+  + 0001:        blood 0.0.30 (#85370822, store vintage #2e62482c)
+  + 0001 + 0002: blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)
 That build took ~5 min (compiler) + ~15 s (std-store) on NECESSE.
 #>
 [CmdletBinding()]

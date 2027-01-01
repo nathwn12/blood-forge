@@ -47,8 +47,8 @@ ENGINE_DEFS = {
         "build": "cd go && go build -o editgo.exe .  (go.exe from a Go 1.27+ install; prepend its bin to PATH)",
     },
     "blood": {
-        "candidates": [REPO / "blood" / "editblood.exe"],
-        "build": "scripts/build-blood.ps1  (or blood build editblood.main -o editblood.exe --release --opt 3 --lto thin)",
+        "candidates": [REPO / "blood" / "dist" / "blood-forge.exe"],
+        "build": "scripts/build-blood.ps1 (builds blood/dist/blood-forge.exe plus the per-ability blood-forge-{read,write,regex,glob}.exe; legacy monolithic runner - the per-home runner evals/blood/run_blood_evals.py is the canonical Blood suite)",
     },
     "python": {
         "candidates": [REPO / "python" / "edit.py"],
@@ -117,7 +117,7 @@ class Ctx:
         o = text or ""
         d = str(self.d)
         o = o.replace(d.replace("\\", "\\\\"), "<D>").replace(d.replace("\\", "/"), "<D>").replace(d, "<D>")
-        for pref in ("editrs:", "blood-forge:", "editblood:", "edit.py:", "editgo:"):
+        for pref in ("editrs:", "blood-forge:", "edit.py:", "editgo:"):
             o = o.replace(pref, "ERR:")
         o = o.replace(chr(92), "/")
         return o
@@ -1693,8 +1693,8 @@ def _(t):
 
 @case("cross", "help_top_level_per_engine_limits")
 def _(t):
-    # SPEC v4 known limit: Blood --help exits 2; others exit 0.
-    want = per_engine(t.engine, {"python": 0, "go": 0, "rust": 0, "blood": 2})
+    # Blood --help exits 0 on the unified and per-ability builds; others exit 0.
+    want = per_engine(t.engine, {"python": 0, "go": 0, "rust": 0, "blood": 0})
     rc, out, err = t.run(["--help"])
     t.expect_rc(rc, want, "--help")
 
@@ -1802,6 +1802,8 @@ def main(argv=None):
                 t0 = time.time()
                 status, detail = "pass", ""
                 try:
+                    if engine == "blood" and name.startswith("serve_"):
+                        raise SkipCase("serve retired (SPEC sec. 8); the unified blood-forge binary has no serve command (the per-home Blood suite drops serve_* the same way)")
                     fn(Ctx(engine, cmd, cdir, args.fixtures, name))
                 except SkipCase as e:
                     status, detail = "skip", str(e)

@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
-Builds the five blood-forge binaries with the patched dev toolchain
+Builds the six blood-forge binaries with the patched dev toolchain
+(installer blood-forge-install.exe built unconditionally alongside the
+five tools: this script has no -Tools selector, every run builds all)
 (toolchain\build-toolchain.ps1 output) into blood\dist (gitignored).
 
 .DESCRIPTION
@@ -47,6 +49,9 @@ try {
     $forgeOut = Join-Path $OutFull 'blood-forge.exe'
     & $Compiler build 'bloodforge.forge.main' -o $forgeOut --release --opt 3 --lto thin 2>&1 | Select-Object -Last 3
     if ($LASTEXITCODE -ne 0) { throw 'build forge failed' }
+    $installOut = Join-Path $OutFull 'blood-forge-install.exe'
+    & $Compiler build 'bloodforge.install.main' -o $installOut --release --opt 3 --lto thin 2>&1 | Select-Object -Last 3
+    if ($LASTEXITCODE -ne 0) { throw 'build install failed' }
 } finally { Pop-Location }
 & $Compiler --version
 Get-ChildItem (Join-Path $OutFull 'blood-forge*.exe') | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Output

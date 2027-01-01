@@ -7,7 +7,7 @@
  "date": "2026-12-29T14:31:33+00:00",
  "rounds": 5,
  "quick": false,
- "protocol": "seeded fixtures under S:\\artifacts\\wave2-bench scratch (deleted after run); fresh copy per timed run for mutating cases; warm-read before every timed run; sequential only; median ms; cold spawn measured separately",
+ "protocol": "seeded fixtures under %TEMP%\\blood-forge-bench scratch (deleted after run); fresh copy per timed run for mutating cases; warm-read before every timed run; sequential only; median ms; cold spawn measured separately",
  "fixtures": {
   "small.txt": {
    "bytes": 71

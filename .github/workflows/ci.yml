@@ -13,6 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  blood:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: build blood tools
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'blood-0.0.30-windows-x86_64.zip'
+          Invoke-WebRequest -Uri 'https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-windows-x86_64.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'blood') -Force
+          $exe = Join-Path $env:RUNNER_TEMP 'blood\bin\blood.exe'
+          & $exe --version
+          pwsh -NoProfile -File scripts/build-blood.ps1 -BloodExe $exe
+      - name: blood evals
+        shell: pwsh
+        run: python evals/blood/run_blood_evals.py
+      - name: installer payload check
+        shell: pwsh
+        run: python scripts/sync-install-payload.py --check
+      - name: installer evals
+        shell: pwsh
+        run: python evals/install/run_install_evals.py
+
   rust:
     runs-on: windows-latest
     timeout-minutes: 20

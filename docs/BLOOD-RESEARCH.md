@@ -2,6 +2,20 @@
 
 Date: 2027-01-01. Host toolchain: `blood 0.0.30 (#29ac5249, store vintage #0a10e4f8)` at `%LOCALAPPDATA%\Programs\Blood\bin\blood.exe` (previous blood-forge builds used 0.0.25; see the breaking-change note below). Upstream: https://github.com/anomalyco/blood (default branch `dev`; pre-alpha, no backward compatibility before 1.0).
 
+> **Status note (round 7, 2027-01-01) — supersedes the open questions below.**
+> Installed release toolchain: `blood 0.0.30 (#29ac5249, store vintage
+> #0a10e4f8)` (the host toolchain above). Canonical bench toolchain:
+> patched dev `blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)` —
+> upstream `anomalyco/blood` @ `39173b2f` + patch 0001 (static CRT) +
+> patch 0002 (minimal Windows entry), built by
+> `toolchain/build-toolchain.ps1` and used via
+> `scripts/build-blood-dev.ps1`. `scripts/build-blood.ps1` still builds
+> the same forge source with the released 0.0.30 (dynamic CRT, slower
+> spawn floor) and is the documented stock build. Rounds 1-7 in
+> [BLOOD-OPTIMIZATION.md](BLOOD-OPTIMIZATION.md) supersede the open
+> questions recorded at the end of this file; the findings below are
+> the pre-round-7 research snapshot.
+
 ## Decisive sources
 
 - Upstream repo + README: https://github.com/anomalyco/blood — "A stupidly fast language for building anything", native + Wasm, incremental checks, property-based testing, structured concurrency.

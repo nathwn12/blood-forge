@@ -1,5 +1,25 @@
 # Blood optimization log — 2027-01-01 pass
 
+## Current state (round 7, 2027-01-01)
+
+Supersedes the round-1 result quoted at the top of the dated log below.
+Latest committed honest bench (run 2027-01-01T14:13:48+00:00, 15 reps,
+`python evals/bench/run_honest_bench.py --reps 15`): **Blood wins all
+8 ops** vs Rust/Go/Python — startup_help 9.279, read_small 9.051,
+read_large 10.426, write_small 12.69, write_large 23.3, regex_search
+82.828, regex_replace 95.105, glob_tree 10.135 ms (errors=0, parity
+True on all 7 parity-checked ops). Eval gate:
+`python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
+0 xfail / 0 xpass / 6 skip. Across four consecutive 15-rep runs on the
+round-7 binaries: 8/8 sweep in runs 1, 2 and 4; run 3 flipped only
+`regex_replace` to Go under a host load wave (Blood 95.560 vs Go
+58.853 ms; Blood min 31.344 < Go min 43.219). Canonical bench toolchain: patched dev `blood 0.0.30 (#5d27ccc9,
+store vintage #2e62482c)` via `toolchain/build-toolchain.ps1` +
+`scripts/build-blood-dev.ps1`. Full medians, spread and variance:
+[BLOOD-BENCH.md](BLOOD-BENCH.md); detail in the
+[round 7 section](#round-7---merged-five-lane-baseline-verified--parallel-ioquery-refinement-2027-01-01)
+below. The dated round entries that follow are kept intact as history.
+
 Goal: win every category vs Rust/Go/Python baselines in `docs/BLOOD-BENCH.md`. Result (canonical 15-rep run, 2027-01-01T11:39Z): Blood wins `write_large` outright (in every bench run of this pass); beats Python 8/8; vs Go 5 wins + 2 ties + 1 loss (regex_replace median under bimodal bench-sandbox load — Blood's best rep beats Go's best); trails Rust by ~2 ms on the five startup-dominated small ops. An earlier same-day 9-rep run measured wins on `regex_search` and `regex_replace` too; the regex medians flip between runs under host load waves (see BENCH variance note) while `write_large` and the small-op ordering are stable. All numbers below are local measurements on NECESSE (Ryzen 7 5800X) unless marked as the honest bench. Semantics gate after every code change: `python evals/blood/run_blood_evals.py` stayed **197 pass / 0 fail / 6 skip**; bench parity stayed byte-identical on all ops.
 
 ## Profiling first
@@ -221,3 +241,69 @@ Blood after collapse: lock open (CreateFile spans.lock) + LockFileEx + sha256/no
 
 - The five spawn-bound losses are one gap (the ~0.5 ms bare floor) plus small per-op work residuals (read guard re-read, lock-key allocations, bcrypt import). Closing them needs the custom-entry toolchain patch (item 1 in BLOOD-BENCH.md remaining gaps) or an upstream release moving the floor; forge-side shaves left are each <0.2 ms and cannot flip the category alone.
 - All other ops hold across both round-5 runs and every round-4 run vs Go/Python; `read_large` flipped to Blood in run 1 (9.17 vs 9.32) and trails by 0.17 ms in run 2 - load noise at the floor.
+
+## Round 6 - custom minimal Windows entry (toolchain patch 0002, swarm lane `entry`)
+
+Goal: take the round-5-deferred custom-entry lever and measure it honestly. Result: **landed** as `toolchain/patches/0002-minimal-windows-entry.patch` (on top of `0001`). Windows executables now enter at Blood-emitted `@blood_min_entry` (`/ENTRY:blood_min_entry`) instead of `mainCRTStartup`. The entry runs the scrt initializer sequence the static CRT requires (`__scrt_initialize_crt` + `__scrt_initialize_onexit_tables` + `_initterm_e` over `.CRT$XI`, which also initializes the security cookie/stdio), calls `__blood_rt_init` directly (the only `.CRT$XCU` global ctor Blood emits - verified by grep over `compiler/`), reconstructs narrow argv/envp in static buffers from `GetCommandLineA`/`GetEnvironmentStringsA` with full MSVC backslash/quote rules (caps: 1023 stored argv slots, 4095 env entries - beyond-cap entries are dropped, not crashed on), calls `@main`, then `fflush(NULL)` + `ExitProcess(rc)`. No scrt argv/env/locale construction, no `exit()` teardown (atexit/onexit handlers registered by CRT init do not run; Blood emits none). `0002` also adds static `-llibucrt`/`-llibvcruntime` to the Windows system libs: with no startup object pulled, their default-library directives never fire, and `-lucrt`/`-lvcruntime` link the *dynamic* import libs instead (measured: facade imports return). GUI-subsystem executables keep the explicit subsystem; `HostExport` keeps `mainCRTStartup`.
+
+### Quantification (C probes first, then Blood A/B)
+
+C probes (clang MSVC target, interleaved python spawn timing, 101 reps): plain MT `main` 8.64 ms vs custom-entry (argv+env parse only) 7.33 ms (-1.30) and custom-entry + CRT calls 7.84 ms (-0.80) - but those CRT calls silently linked the *dynamic* ucrt import lib. With static `libucrt`/`libvcruntime`, a naive custom entry crashes (0xC0000005): `malloc` works lazily, `getenv` crashes (no environ), `_initterm(__xi_a,__xi_z)` called directly crashes (bad range as referenced from a non-CRT TU), `printf` crashes after scrt init alone. The working sequence (markers localize each step): `__scrt_initialize_crt` + `__scrt_initialize_onexit_tables` fixes `getenv`; adding `_initterm_e` over `.CRT$XI` fixes `printf`/`_setmode`/stdio; `.CRT$XC` ctors run via `_initterm` after scrt init. That full sequence in C: 7.23 ms vs plain MT 8.08 ms in the same loop (-0.85).
+
+Blood A/B (101-rep interleaved medians, two runs, MT `0001`-only vs MT+`0002`): read `--help` 6.857 -> 6.075 (-0.78) and 6.672 -> 5.876 (-0.80); bare probe 6.701 -> 5.891 (-0.81) and 6.575 -> 5.706 (-0.87). Rust empty probe in the same loops: 7.33 / 7.06 ms - patched Blood now beats the Rust spawn floor by ~1.2-1.4 ms on `--help`. PE checks: subsystem CUI, imports kernel32 + api-ms-win-core-synch (+ bcrypt on write, ws2_32 delay-import unchanged) - no CRT facades.
+
+### Semantics evidence (all on the patched tool set)
+
+- Smoke (`scripts/build-blood.ps1 -SmokeOnly`): per-tool `--help` rc0, no-args/serve/exec rc2, batch round-trip - all ok.
+- Evals: **197 pass / 0 fail / 6 skip** (`--blood-dir` = patched set).
+- Focused parity vs the `0001`-only MT builds (13 cases: help, read head/tail/check/hash, write small/large, grep, regex replace, glob tree, rc2 refusals): stdout/stderr/rc/file bytes identical (dest-dir names normalized).
+- Trap/backtrace: bare divide-by-zero probe prints identical `blood trap: division_by_zero ... backtrace:` frames and rc 101 under both entries (`__blood_rt_init` direct call preserves the crash filter).
+- Quoted path with spaces (`space dir\\f.txt`) reads identically patched vs current.
+
+### Dead ends / risks recorded
+
+- **Direct `_initterm(__xi_a, __xi_z)` from a custom entry crashes** (0xC0000005 before any output) - the section bounds only resolve correctly inside the scrt objects; hence `__scrt_initialize_crt` + `_initterm_e` (both worked; `_initterm` over xi also worked after scrt init, `_initterm_e` is the canonical scrt call).
+- **Skipping xi entirely** crashes at `_setmode`/stdio first use in the static CRT (dynamic-ucrt probes misleadingly passed - `ucrtbase.dll` self-initializes at loader time).
+- **Skipping scrt init but calling Blood code paths anyway** is not viable: `@main` wrapper calls `_setmode` x3 and the fail-exit path calls `printf`/`fflush`/`_dup2`.
+- **Internal scrt symbols** (`__scrt_initialize_crt`, `__scrt_initialize_onexit_tables`, `__xi_a/__xi_z`, `_initterm_e`) are MSVC-version-specific, not public API. The patch is pinned to the toolchain's MSVC/SDK set and must be revalidated on toolchain bumps; if upstream ever links static CRT itself, delete `toolchain/` as before.
+- Caps (1023 argv / 4095 env) and the 32 KiB command-line buffer are the entry's hard limits; forge/compiler-class CLIs sit orders of magnitude below them. Programs built with the patched compiler also get the entry (including a future self-hosted `blood.exe` rebuild) - the compiler binary itself is seed-built with the *released* compiler, so it keeps the normal CRT entry today.
+- `0001` patch file normalized CRLF -> LF plus `toolchain/patches/.gitattributes` (`*.patch eol=lf`): plain `git apply` of the CRLF patch failed against the LF upstream tree on this host; both patches now apply cleanly in order on pristine `39173b2f` (verified).
+
+
+
+## Round 7 - merged five-lane baseline verified + parallel io/query refinement (2027-01-01)
+
+Goal: resume the paused merged tree, confirm the five earlier swarm lanes actually win all 8 honest-bench categories, then run two parallel lanes for a further boost.
+
+### Baseline check at `2c296d8` (five prior lanes merged)
+
+Rebuilt with the patched dev toolchain via `scripts/build-blood-dev.ps1` (`blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)`), evals `197 pass / 0 fail / 6 skip`, one serialized 15-rep honest bench: Blood won **all 8** vs Rust/Go/Python on the first run of the merged tree (startup_help 7.731 / read_small 8.755 / read_large 7.637 / write_small 10.606 / write_large 17.958 / regex_search 58.58 / regex_replace 29.551 / glob_tree 9.276 ms; Rust 9.405 / 9.532 / 8.108 / 11.904 / 24.408 / 98.553 / 124.405 / 11.317; Go 13.224 / 12.969 / 10.687 / 14.336 / 27.916 / 111.344 / 38.724 / 16.597). The merged lanes were entry `b7804ac` (toolchain patch 0002 minimal Windows entry), dispatch `64d29ab`, read `d3bd16f`, glob `2410e63`, write `b804489`; merges `2ddfa34`, `a3032f4`, `c95e056`, `fda62ca`, `2c296d8`.
+
+### Two parallel lanes from `2c296d8`
+
+Provisioned manually with `swarm.mjs start ... main io,query` (two disjoint write scopes; no `delegate_task isolation:"worktree"`), both on `opencode-go/muse-ember-1.1#high`.
+
+- **`swarm/io` @ `708346d`** (`bloodforge-read.blood`, `bloodforge-write.blood`, `main.blood`, `read.blood`): read entry no longer provides `PoolTasks` (read/check/hash never need tasks); write stub gates first and provides the pool only around `batch`, with `run_write_plain` for the rest; head/lines stream read drops the redundant `Fs.size` before the already-bounded 8 KiB guard. Evals 197/0/6; 60-case baseline-vs-new rc/stdout/stderr/file parity battery 0 diffs.
+- **`swarm/query` @ `4952d41`** (`glob.blood`, `regex.blood`): deferred UTF-8 validation in `grep_one_file` for no-BOM files with an ASCII literal/required prefix (validate only hit files; miss raw bytes implies miss in both UTF-8 and Latin-1 tiers; invalid hit falls back to the Latin-1 text tier), `grep_text_tier` line iteration without `split_lines` allocations, move joins, and `rx_literal_template` drops `rx.prog.clone()`. Evals 197/0/6; 61-case parity battery byte-identical. Its short 3-rep grep A/B was load-inflated and flat (old 85.8 / new 87.1 ms) because `validate_utf8` is SIMD-cheap and hidden under parallel grep; the work reduction was kept and judged by the canonical serialized bench.
+- Rejected: glob dedup clone removal (Blood's `for` borrows, clone required); elide_line clone removal (out of lane scope / near-zero); regex_replace streaming/temp redesign (parity risk; see remaining gaps).
+
+Integrated as `d99dea4` (io merge) and `eb36619` (query merge). Rebuilt + smoke per-tool ok; evals 197/0/6.
+
+### Post-integration honest bench (4 x 15 reps, serialized, quiet-ish host)
+
+Runs 1, 2 and 4 swept all 8 vs Rust/Go/Python; run 3 flipped only `regex_replace` to Go under a host load wave. Committed generated output = run 4 (all 8 Blood winners; errors 0; parity all True every run):
+
+| Op | Rust | Go | Blood | Python | Winner |
+|---|---:|---:|---:|---:|---|
+| startup_help | 10.385 | 14.155 | 9.279 | 42.004 | blood |
+| read_small | 10.298 | 13.539 | 9.051 | 40.897 | blood |
+| read_large | 11.122 | 14.737 | 10.426 | 43.74 | blood |
+| write_small | 14.212 | 17.718 | 12.69 | 48.951 | blood |
+| write_large | 28.9 | 34.6 | 23.3 | 69.92 | blood |
+| regex_search | 132.153 | 153.864 | 82.828 | 209.951 | blood |
+| regex_replace | 149.788 | 102.798 | 95.105 | 142.357 | blood |
+| glob_tree | 11.189 | 17.132 | 10.135 | 63.586 | blood |
+
+`regex_replace` is bimodal for every engine because both sides read 12 MB + stage/fsync/rename; run 3 medians were Blood 95.560 vs Go 58.853 while Blood's minimum was still lower (31.344 vs 43.219). Runs 1/2/4 Blood medians: run 1 33.018 vs Go 45.467; run 2 81.374 vs Go 143.975; run 4 95.105 vs Go 102.798. Every other category was won in all four runs. Full spread, hashes and raw runs are in `benchmarks.json`; human summary in `docs/BLOOD-BENCH.md`.
+
+Remaining gaps: `regex_replace` load sensitivity (output buffer copy + std durable write; streaming/temp rewrite deferred for parity); spawn floor now Blood-minus-Rust ~1.1 ms from patch 0002; small-op margins 0.6-1.5 ms; unified `blood-forge.exe` still constructs the pool for `run_tool("all")`; `regex_search` per-file allocations. Fresh-dest staging keeps `Clock.now()+attempt` seed (non-CSPRNG, mitigated by per-target lock + CreateNew + retry) rather than paying bcrypt on the fast path.

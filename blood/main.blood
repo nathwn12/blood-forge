@@ -49,9 +49,9 @@ fn split_flags(args: Vec<str>, value_flags: Vec<str>, bool_flags: Vec<str>, lite
             let inline_val: str = if has_inline { t[eq + 1u64..b.len()].clone() } else { "".clone() }
             if vec_contains_str(value_flags, name) {
                 if has_inline {
-                    opts.insert(name.clone(), inline_val)
+                    opts.insert(name, inline_val)
                 } else if i + 1u64 < n {
-                    opts.insert(name.clone(), args[i + 1u64].clone())
+                    opts.insert(name, args[i + 1u64].clone())
                     i += 1u64
                 } else {
                     fail Oops { msg: "flag ${name} needs a value" }
@@ -61,15 +61,15 @@ fn split_flags(args: Vec<str>, value_flags: Vec<str>, bool_flags: Vec<str>, lite
             }
             if vec_contains_str(bool_flags, name) {
                 if has_inline {
-                    bools.insert(name.clone(), inline_val == "true")
+                    bools.insert(name, inline_val == "true")
                 } else {
-                    bools.insert(name.clone(), true)
+                    bools.insert(name, true)
                 }
                 i += 1u64
                 continue
             }
             if name != "--help" && pos.len() < literal_slots {
-                pos.push(t.clone())
+                pos.push(t)
                 i += 1u64
                 continue
             }
@@ -125,7 +125,7 @@ fn hash_from_opts(opts: Map<str, str>) -> str {
     ""
 }
 
-fn run_cli_plain(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Oops } {
+fn run_cli_plain(argv: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { Oops } {
     if argv.len() == 0u64 {
         err_line("usage: blood-forge <replace|regex|glob|set|toml-set|env-set|batch|read|grep|hash|check|write|append|delete|rename|strip-bom|serve> ...")
         return 2u8
@@ -136,28 +136,28 @@ fn run_cli_plain(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sy
         rest.push(argv[i].clone())
     }
     if cmd == "replace" {
-        return h_replace(rest, ldir.clone())?
+        return h_replace(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "set" || cmd == "json-set" {
-        return h_set(rest, "json-set", ldir.clone())?
+        return h_set(rest, "json-set", lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "toml-set" {
-        return h_set(rest, "toml-set", ldir.clone())?
+        return h_set(rest, "toml-set", lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "env-set" {
-        return h_set(rest, "env-set", ldir.clone())?
+        return h_set(rest, "env-set", lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "delete" {
-        return h_delete(rest, ldir.clone())?
+        return h_delete(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "rename" {
-        return h_rename(rest, ldir.clone())?
+        return h_rename(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "read" {
         return h_read(rest)?
     }
     if cmd == "regex" {
-        return h_regex(rest, ldir.clone())?
+        return h_regex(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "glob" {
         return h_glob(rest)?
@@ -172,13 +172,13 @@ fn run_cli_plain(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sy
         return h_check(rest)?
     }
     if cmd == "write" {
-        return h_write(rest, "write", ldir.clone())?
+        return h_write(rest, "write", lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "append" {
-        return h_write(rest, "append", ldir.clone())?
+        return h_write(rest, "append", lock_ctx_init(lock_dir_from_env()))?
     }
     if cmd == "strip-bom" {
-        return h_strip(rest, ldir.clone())?
+        return h_strip(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     fail Oops { msg: "unknown command '${cmd}'" }
 }
@@ -277,16 +277,12 @@ fn join_cmds(cmds: Vec<str>, quoted: bool) -> str {
 }
 
 fn usage_for(tool: str) -> str {
-    let prog: str = tool_prog(tool)
-    let cmds: Vec<str> = tool_cmds(tool)
-    let joined: str = join_cmds(cmds.clone(), false)
-    let s: str = "usage: ${prog} [-h] {${joined}} ...".clone()
-    s.push("\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:")
-    for c in cmds {
-        s.push("\n  ${c}")
-    }
-    s.push("\n")
-    s
+    if tool == "read" { return "usage: blood-forge-read [-h] {read, check, hash} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n  read\n  check\n  hash\n" }
+    if tool == "write" { return "usage: blood-forge-write [-h] {strip-bom, write, append, replace, json-set, batch, toml-set, env-set, delete, rename} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n  strip-bom\n  write\n  append\n  replace\n  json-set\n  batch\n  toml-set\n  env-set\n  delete\n  rename\n" }
+    if tool == "regex" { return "usage: blood-forge-regex [-h] {grep, regex} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n  grep\n  regex\n" }
+    if tool == "glob" { return "usage: blood-forge-glob [-h] {glob} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n  glob\n" }
+    if tool == "all" { return "usage: blood-forge [-h] {read, check, hash, strip-bom, write, append, replace, json-set, batch, toml-set, env-set, delete, rename, grep, regex, glob} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n  read\n  check\n  hash\n  strip-bom\n  write\n  append\n  replace\n  json-set\n  batch\n  toml-set\n  env-set\n  delete\n  rename\n  grep\n  regex\n  glob\n" }
+    "usage: blood-forge [-h] {} ...\n\nblood-forge: BOM-proof atomic editor (v3).\n\ncommands:\n"
 }
 
 fn cmd_usage_for(tool: str, cmd: str) -> str {
@@ -309,10 +305,28 @@ fn cmd_usage_for(tool: str, cmd: str) -> str {
     if cmd == "glob" { return "usage: ${prog} glob PATTERN... [--root=DIR]" }
     "usage: ${prog} ${cmd}"
 }
-fn tool_gate(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let prog: str = tool_prog(tool)
-    let cmds: Vec<str> = tool_cmds(tool)
-    if cmds.len() == 0u64 {
+fn tool_allows(tool: str, sub: str) -> bool {
+    if tool == "read" {
+        return sub == "read" || sub == "check" || sub == "hash"
+    }
+    if tool == "write" {
+        return sub == "strip-bom" || sub == "write" || sub == "append" || sub == "replace" || sub == "json-set" || sub == "batch" || sub == "toml-set" || sub == "env-set" || sub == "delete" || sub == "rename"
+    }
+    if tool == "regex" {
+        return sub == "grep" || sub == "regex"
+    }
+    if tool == "glob" {
+        return sub == "glob"
+    }
+    if tool == "all" {
+        return sub == "read" || sub == "check" || sub == "hash" || sub == "strip-bom" || sub == "write" || sub == "append" || sub == "replace" || sub == "json-set" || sub == "batch" || sub == "toml-set" || sub == "env-set" || sub == "delete" || sub == "rename" || sub == "grep" || sub == "regex" || sub == "glob"
+    }
+    false
+}
+
+pub fn tool_gate(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let known: bool = tool == "read" || tool == "write" || tool == "regex" || tool == "glob" || tool == "all"
+    if !known {
         return 2u8
     }
     if args.len() == 0u64 {
@@ -324,9 +338,9 @@ fn tool_gate(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host } {
         out_str(usage_for(tool))
         return 0u8
     }
-    let allowed: bool = vec_contains_str(cmds, sub.clone()) || (sub == "set" && (tool == "write" || tool == "all"))
+    let allowed: bool = tool_allows(tool, sub.clone()) || (sub == "set" && (tool == "write" || tool == "all"))
     if !allowed {
-        err_line("${prog}: error: argument op: invalid choice: '${sub}' (choose from ${join_cmds(cmds, true)})")
+        err_line("${tool_prog(tool)}: error: argument op: invalid choice: '${sub}' (choose from ${join_cmds(tool_cmds(tool), true)})")
         return 2u8
     }
     if args.len() > 1u64 {
@@ -345,11 +359,10 @@ pub fn run_tool(tool: str, args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks
         return gate
     }
     let sub: str = args[0u64].clone()
-    let ldir: LockCtx = lock_ctx_init(lock_dir_from_env())
     if sub == "batch" {
-        exit_of(try run_cli_task(args, ldir.clone()))
+        exit_of(try run_cli_task(args, lock_ctx_init(lock_dir_from_env())))
     } else {
-        exit_of(try run_cli_plain(args, ldir.clone()))
+        exit_of(try run_cli_plain(args))
     }
 }
 
@@ -361,7 +374,7 @@ fn cli_rest(argv: Vec<str>) -> Vec<str> {
     rest
 }
 
-fn run_cli_read(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+fn run_cli_read(argv: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
     if argv.len() == 0u64 {
         err_line("usage: blood-forge <read|hash|check> ...")
         return 2u8
@@ -380,16 +393,15 @@ fn run_cli_read(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys
     fail Oops { msg: "unknown command '${cmd}'" }
 }
 
-pub fn run_tool_read(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } {
+pub fn run_tool_read(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let gate: u8 = tool_gate("read", args)
     if gate != 255u8 {
         return gate
     }
-    let ldir: LockCtx = lock_ctx_init(lock_dir_from_env())
-    exit_of(try run_cli_read(args, ldir.clone()))
+    exit_of(try run_cli_read(args))
 }
 
-fn run_cli_regex(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { Oops } {
+fn run_cli_regex(argv: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { Oops } {
     if argv.len() == 0u64 {
         err_line("usage: blood-forge <grep|regex> ...")
         return 2u8
@@ -400,7 +412,7 @@ fn run_cli_regex(argv: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sy
         return h_grep(rest)?
     }
     if cmd == "regex" {
-        return h_regex(rest, ldir.clone())?
+        return h_regex(rest, lock_ctx_init(lock_dir_from_env()))?
     }
     fail Oops { msg: "unknown command '${cmd}'" }
 }
@@ -410,8 +422,7 @@ pub fn run_tool_regex(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Task
     if gate != 255u8 {
         return gate
     }
-    let ldir: LockCtx = lock_ctx_init(lock_dir_from_env())
-    exit_of(try run_cli_regex(args, ldir.clone()))
+    exit_of(try run_cli_regex(args))
 }
 
 fn run_cli_glob(argv: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
@@ -484,4 +495,11 @@ pub fn run_tool_write(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Task
     } else {
         exit_of(try run_cli_write(args, ldir.clone()))
     }
+}
+
+// Plain write dispatch for callers that have already passed tool_gate and
+// know the subcommand is not "batch": no Tasks layer is constructed on
+// this path (the write stub provides the pool only around batch).
+pub fn run_write_plain(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    exit_of(try run_cli_write(args, lock_ctx_init(lock_dir_from_env())))
 }

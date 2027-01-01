@@ -1,7 +1,14 @@
 namespace bloodforge.write
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.tasks.PoolTasks } {
-        bloodforge.run_tool_write(bloodforge.all_args())
+    let args: Vec<str> = bloodforge.all_args()
+    let gate: u8 = bloodforge.tool_gate("write", args.clone())
+    if gate != 255u8 { return gate }
+    if args[0u64] == "batch" {
+        provide { std.tasks.PoolTasks } {
+            bloodforge.run_tool_write(args.clone())
+        }
+    } else {
+        bloodforge.run_write_plain(args)
     }
 }

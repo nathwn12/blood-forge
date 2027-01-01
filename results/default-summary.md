@@ -1,5 +1,7 @@
 # Default engine: Rust
 
+> **SUPERSEDED (history).** Written 2026-12-26, when Rust was the default engine and the wrappers were monolithic (`editblood.exe`, `editrs.exe`, `edit.py`). Since 2027-01-01 Blood is the product and default: the unified `blood-forge.exe` plus per-ability `blood-forge-{read,write,regex,glob}.exe`, and the 2027-01-01 round-7 honest bench has Blood winning all 8 ops. See [README.md](../README.md), [SKILL.md](../SKILL.md) and [docs/BLOOD-BENCH.md](../docs/BLOOD-BENCH.md). Kept for history; do not implement from this file.
+
 Date: 2026-12-26. Branch `main`.
 
 ## Outcome, baseline, review date

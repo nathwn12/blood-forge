@@ -3161,7 +3161,7 @@ fn h_write(args: Vec<str>, kind: str, ldir: LockCtx) -> u8 needs { std.sys.Fs, s
     let src_len: u64 = if byte_cand { rawsrc.len() } else { src.len() }
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
-    lock_range_path(lk, op.path.clone(), ldir.clone())?
+    lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
     if kind == "write" && op.hash_prefix.len() == 0u64 && !op.backup && dest_fresh(op.path.clone()) {
         if byte_cand {
             let rb: [u8] = rawsrc

@@ -517,13 +517,20 @@ fn path_is_abs(p: str) -> bool {
     false
 }
 
+// Lock-key only (sole caller lock_key_of): one pass, lowercased, with
+// segment starts kept as offsets into out so ".." truncates in place -
+// no per-segment string allocations and no second ascii_lower pass.
+// Output is byte-identical to the old normalize-then-lower composition,
+// so lock offsets (sha256 of this string) are unchanged.
 fn win_norm_path(p: str) -> str {
     let b: [u8] = p
     let n: u64 = b.len()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.grow(n + 1u64)
     let i: u64 = 0u64
     if n >= 2u64 && b[1] == 58u8 {
-        out.push_byte(b[0])
+        let d0: u8 = b[0]
+        out.push_byte(if d0 >= 65u8 && d0 <= 90u8 { d0 + 32u8 } else { d0 })
         out.push_byte(58u8)
         i = 2u64
         if i < n && (b[i] == 92u8 || b[i] == 47u8) {
@@ -534,28 +541,34 @@ fn win_norm_path(p: str) -> str {
         out.push_byte(92u8)
         i = 1u64
     }
-    let segs: Vec<str> = Vec.new()
+    let pl: u64 = out.len()
+    let starts: Vec<u64> = Vec.new()
     while i < n {
         while i < n && (b[i] == 92u8 || b[i] == 47u8) { i = i + 1u64 }
         let s: u64 = i
         while i < n && b[i] != 92u8 && b[i] != 47u8 { i = i + 1u64 }
         if i > s {
-            let seg: str = std.text.from_utf8_lossy(b[s..i])
-            if seg == "." {
+            let sl: u64 = i - s
+            if sl == 1u64 && b[s] == 46u8 {
                 ()
-            } else if seg == ".." {
-                if segs.len() > 0u64 { segs.truncate(segs.len() - 1u64) }
+            } else if sl == 2u64 && b[s] == 46u8 && b[s + 1u64] == 46u8 {
+                if starts.len() > 0u64 {
+                    let last: u64 = starts.len() - 1u64
+                    let cut: u64 = starts[last]
+                    starts.truncate(last)
+                    out.truncate(if last == 0u64 { pl } else { cut - 1u64 })
+                }
             } else {
-                segs.push(seg)
+                if starts.len() > 0u64 { out.push_byte(92u8) }
+                starts.push(out.len())
+                let k: u64 = s
+                while k < i {
+                    let c: u8 = b[k]
+                    out.push_byte(if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c })
+                    k += 1u64
+                }
             }
         }
-    }
-    let j: u64 = 0u64
-    while j < segs.len() {
-        if j > 0u64 { out.push_byte(92u8) }
-        let sb: [u8] = segs[j].clone()
-        for c in sb { out.push_byte(c) }
-        j = j + 1u64
     }
     std.text.from_utf8_lossy(out.view_of())
 }
@@ -574,7 +587,7 @@ fn lock_key_of(target: str, ldir: LockCtx) -> str needs { std.sys.Fs } {
         }
         "${base}\\${target}"
     }
-    ascii_lower(win_norm_path(joined))
+    win_norm_path(joined)
 }
 
 struct LockCtx {
@@ -604,73 +617,6 @@ fn lock_offset_of(key: str) -> u64 {
     (v << 3u64) | 8u64
 }
 
-fn lock_lower_b(x: u8) -> u8 {
-    if x >= 65u8 && x <= 90u8 { x + 32u8 } else { x }
-}
-
-fn lock_offset_path(target: str, ldir: LockCtx) -> u64 needs { std.sys.Fs } {
-    let joined: str = if path_is_abs(target.clone()) {
-        target.clone()
-    } else {
-        let base: str = if ldir.cwd.len() > 0u64 {
-            ldir.cwd.clone()
-        } else {
-            match (try std.path.resolve(".")) {
-                .Ok(r) => r,
-                .Err(_) => ".".clone(),
-            }
-        }
-        "${base}\\${target}"
-    }
-    let b: [u8] = joined
-    let n: u64 = b.len()
-    let fast: bool = true
-    let out: std.bytes.Bytes = std.bytes.Bytes.new()
-    let i: u64 = 0u64
-    if n >= 2u64 && b[1u64] == 58u8 {
-        out.push_byte(lock_lower_b(b[0u64]))
-        out.push_byte(58u8)
-        i = 2u64
-        if i < n && (b[i] == 92u8 || b[i] == 47u8) {
-            out.push_byte(92u8)
-            while i < n && (b[i] == 92u8 || b[i] == 47u8) { i = i + 1u64 }
-        }
-    } else if n >= 1u64 && (b[0u64] == 92u8 || b[0u64] == 47u8) {
-        out.push_byte(92u8)
-        i = 1u64
-        while i < n && (b[i] == 92u8 || b[i] == 47u8) { i = i + 1u64 }
-    }
-    let first_seg: bool = true
-    while i < n {
-        while i < n && (b[i] == 92u8 || b[i] == 47u8) { i = i + 1u64 }
-        let s: u64 = i
-        while i < n && b[i] != 92u8 && b[i] != 47u8 { i = i + 1u64 }
-        if i > s {
-            if (i - s == 1u64 && b[s] == 46u8) || (i - s == 2u64 && b[s] == 46u8 && b[s + 1u64] == 46u8) {
-                fast = false
-                break
-            }
-            if !first_seg { out.push_byte(92u8) }
-            first_seg = false
-            let k: u64 = s
-            while k < i {
-                out.push_byte(lock_lower_b(b[k]))
-                k = k + 1u64
-            }
-        }
-    }
-    if !fast {
-        return lock_offset_of(ascii_lower(win_norm_path(joined)))
-    }
-    let kb: [u8] = out.view_of()
-    let h: [u8; 32] = std.crypto.sha256(kb)
-    let v: u64 = 0u64
-    for j in 0..7u64 {
-        v = (v << 8u64) | h[j].to_u64()
-    }
-    (v << 3u64) | 8u64
-}
-
 fn lock_open(ldir: LockCtx) -> std.os.Fd needs { std.sys.Fs } fails { Oops } {
     let lp: str = "${ldir.dir}\\forgers-locks\\spans.lock"
     let opened: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open(lp.clone(), std.sys.OpenHow.ReadWriteCreate)
@@ -695,14 +641,7 @@ fn lock_open(ldir: LockCtx) -> std.os.Fd needs { std.sys.Fs } fails { Oops } {
 }
 
 fn lock_range(fd: std.os.Fd, key: str) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
-    lock_at_offset(fd, lock_offset_of(key))?
-}
-
-fn lock_range_path(fd: std.os.Fd, target: str, ldir: LockCtx) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
-    lock_at_offset(fd, lock_offset_path(target, ldir))?
-}
-
-fn lock_at_offset(fd: std.os.Fd, off: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
+    let off: u64 = lock_offset_of(key)
     let done: bool = false
     while !done {
         match (try std.sys.Fs.lock(fd, std.os.FlockMode.RangeExclusive { start: off, len: 1u64 })) {
@@ -902,7 +841,7 @@ fn dest_fresh(path: str) -> bool needs { std.sys.Fs } {
 // lock: no backup, no hardlink branch and no re-stat apply. Try the staged
 // write first; only a failure (e.g. missing parent) pays mkdirs_parent plus
 // one retry, whose error is the one reported.
-fn write_fresh_bytes(path: str, data: [u8], sync: bool) -> () needs { std.sys.Fs } fails { Oops } {
+fn write_fresh_legacy(path: str, data: [u8], sync: bool) -> () needs { std.sys.Fs } fails { Oops } {
     if sync {
         match (try std.sys.Fs.write_durable(path.clone(), data, std.os.SyncMode.Stable)) {
             .Ok(_) => return (),
@@ -926,7 +865,79 @@ fn write_fresh_bytes(path: str, data: [u8], sync: bool) -> () needs { std.sys.Fs
     }
 }
 
-fn write_atomic_fresh(path: str, text: str, sync: bool) -> () needs { std.sys.Fs } fails { Oops } {
+// One staged attempt series for the fresh dest: exclusive-create a sibling
+// temp, write once, close, rename over the target (SPEC temp+rename, no
+// leftovers - the temp is removed on every failure). Returns 0 on success,
+// 1 when every candidate name was taken, 2 on any other failure (missing
+// parent, write or rename error); the caller decides the fallback, so
+// error text stays the legacy path's. The seed only needs to make stale
+// temps from other processes unlikely to collide: the per-target lock
+// serializes live writers for this dest, CreateNew refuses a planted
+// symlink or file, and taken names advance the attempt counter. Skipping
+// the std staged write also skips its BCryptGenRandom temp nonce, which
+// keeps bcrypt.dll (now delay-loaded) out of this path entirely.
+fn fresh_staged_once(path: str, data: [u8], seed: u64) -> u8 needs { std.sys.Fs } {
+    let attempt: u64 = 0u64
+    while attempt < 100u64 {
+        let tmp: str = "${path}.bloodforge-tmp-${seed + attempt}"
+        match (try std.sys.Fs.open(tmp.clone(), std.sys.OpenHow.CreateNew)) {
+            .Ok(fd) => {
+                let bad: bool = false
+                match (try std.sys.Fs.write_all(fd, data)) {
+                    .Ok(_) => (),
+                    .Err(_) => bad = true,
+                }
+                std.sys.Fs.close_quiet(move fd)
+                if bad {
+                    match (try std.sys.Fs.remove(tmp.clone())) {
+                        .Ok(_) => (),
+                        .Err(_) => (),
+                    }
+                    return 2u8
+                }
+                match (try std.sys.Fs.rename(tmp.clone(), path.clone())) {
+                    .Ok(_) => return 0u8,
+                    .Err(_) => {
+                        match (try std.sys.Fs.remove(tmp.clone())) {
+                            .Ok(_) => (),
+                            .Err(_) => (),
+                        }
+                        return 2u8
+                    },
+                }
+            },
+            .Err(e) => {
+                if e.kind is std.sys.IoKind.Exists {
+                    attempt += 1u64
+                    continue
+                }
+                return 2u8
+            },
+        }
+    }
+    1u8
+}
+
+fn write_fresh_bytes(path: str, data: [u8], sync: bool) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
+    if sync {
+        write_fresh_legacy(path, data, sync)?
+        return ()
+    }
+    let pb: [u8] = path
+    let pn: u64 = pb.len()
+    if pn == 0u64 || pb[pn - 1u64] == 92u8 || pb[pn - 1u64] == 47u8 {
+        write_fresh_legacy(path, data, sync)?
+        return ()
+    }
+    if fresh_staged_once(path.clone(), data, std.sys.Clock.now()) == 0u8 { return () }
+    mkdirs_parent(path.clone())
+    if fresh_staged_once(path.clone(), data, std.sys.Clock.now() + 1u64) == 0u8 { return () }
+    // Canonical failure (same message/exit as before this fast path); a
+    // legacy success here is also a correct outcome.
+    write_fresh_legacy(path, data, sync)?
+}
+
+fn write_atomic_fresh(path: str, text: str, sync: bool) -> () needs { std.sys.Fs, std.sys.Clock } fails { Oops } {
     let data: [u8] = if str_has_feff_bom(text) {
         let tb: [u8] = text
         tb[3..tb.len()]
