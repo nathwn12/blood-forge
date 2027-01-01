@@ -39,8 +39,8 @@ def blood_escape(text: str) -> str:
 
 
 def render() -> str:
-    skill = SKILL.read_bytes().decode("utf-8")
-    agents = AGENTS.read_bytes().decode("utf-8")
+    skill = SKILL.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    agents = AGENTS.read_bytes().decode("utf-8").replace("\r\n", "\n")
     return (
         "namespace bloodforge\n"
         "\n"
@@ -67,7 +67,7 @@ def main(argv: list[str]) -> int:
             return 2
     generated = render()
     if check:
-        current = PAYLOAD.read_bytes().decode("utf-8") if PAYLOAD.exists() else None
+        current = PAYLOAD.read_bytes().decode("utf-8").replace("\r\n", "\n") if PAYLOAD.exists() else None
         if current != generated:
             print(f"sync-install-payload: {PAYLOAD} is out of date; run without --check", file=sys.stderr)
             return 1
