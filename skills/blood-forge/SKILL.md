@@ -67,9 +67,10 @@ Abilities and commands:
 
 ## Refusals and exit codes
 
-- `0` success; `1` runtime refusal (guard mismatch, missing file, binary
-  file); `2` usage error (unknown flag/command, foreign command on a
-  per-ability binary, unsupported regex construct).
+- `0` success/help; `1` `check` failure or `grep`/`glob` no-match; `2`
+  everything else (guard mismatch, missing file, binary file refusal,
+  unknown flag/command, foreign command on a per-ability binary,
+  unsupported regex construct).
 - Per-ability refusal: `blood-forge-read.exe replace ...` refuses rc2 naming
   the allowed commands; use `blood-forge.exe` or the owning ability binary.
 - No `serve`: there is no server/daemon surface; `serve` is refused rc2.
