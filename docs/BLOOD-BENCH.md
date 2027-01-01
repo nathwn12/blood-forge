@@ -60,6 +60,6 @@ Blood/Rust medians for the spawn-bound ops and Blood/Go for the load-sensitive `
 
 - `pwsh -File scripts/build-blood-dev.ps1` - 5 binaries built with patched dev compiler `blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)` + smoke via `build-blood.ps1 -SmokeOnly` (per-tool ok).
 - `python evals/blood/run_blood_evals.py` (full) - **197 pass / 0 fail / 0 xfail / 0 xpass / 6 skip** against the final `blood-forge-*` set.
-- `python evals/bench/run_honest_bench.py --reps 15` x4 this round (run 4 committed above) - `errors_zero=True`, output parity all True every run. All invoked with `BLOOD_EXE=S:artifactslood-dev-mtinlood.exe` so provenance pins the patched fingerprint.
+- `python evals/bench/run_honest_bench.py --reps 15` x4 this round (run 4 committed above) - `errors_zero=True`, output parity all True every run. All invoked with `BLOOD_EXE=S:\artifacts\blood-dev-mt\bin\blood.exe` so provenance pins the patched fingerprint.
 - Lane parity batteries: 60 cases (io) and 61 cases (query), rc/stdout/stderr/file bytes identical to baseline builds; both lanes' eval suites 197/0/6.
 - Baselines not rebuilt (Rust/Go dist binaries from 2026-12-30 still timed as-is, SHA-pinned in `benchmarks.json`).

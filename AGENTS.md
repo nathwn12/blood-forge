@@ -32,9 +32,10 @@ silently worked around.
 | Go (baseline) | `go/cmd/`, `go/internal/forger/`, `go/go.mod` | `edit-{read,write,regex,glob}.exe` |
 | Python (baseline) | `python/edit-*.py`, `python/forgers_pkg/` | `edit-{read,write,regex,glob}.py` |
 
-Each tool owns only its commands; a foreign op refuses rc2. There is no
-`serve`/`exec`/`run` surface and no monolith — both retired by SPEC.md §8;
-do not revive `scripts/smoke-parity.py`.
+Each per-ability tool owns only its commands; a foreign op refuses rc2. The
+unified `blood-forge.exe` accepts every command (no ability gate). There is
+no `serve`/`exec`/`run` surface (retired by SPEC.md §8); do not revive
+`scripts/smoke-parity.py`.
 
 Builders own only their engine directory. Cross-engine work goes through
 SPEC.md first, then one packet per engine. `adapters/{muse,codex,opencode}/`

@@ -6,7 +6,7 @@ description: Guarded, atomic file read/write/regex/glob tools, Blood product wit
 # forgers — Blood product first
 
 **Use Blood by default.** Measured 2027-01-01 on the NECESSE host
-(Reproduce: `$env:BLOOD_EXE='S:\artifacts\blood-dev-mt\bin\blood.exe'; python evals/bench/run_honest_bench.py --reps 15`; full table in
+(Reproduce: `python evals/bench/run_honest_bench.py --reps 15`; canonical bench binaries are built with the patched dev toolchain, see [toolchain/README.md](toolchain/README.md); full table in
 [BENCHMARKS.md](BENCHMARKS.md) and [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md)):
 
 | Operation | Default | Median | Runner-up |

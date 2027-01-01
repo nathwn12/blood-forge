@@ -8,7 +8,7 @@ Ultra-fast, BOM-proof, guarded read/write/regex/glob file tooling **written in B
 
 ## Quickstart
 
-Requires the Blood toolchain (`blood 0.0.30` verified; `%LOCALAPPDATA%\Programs\Blood\bin\blood.exe` on Windows). From the repo root:
+Requires the Blood toolchain (`blood 0.0.30` verified; `%LOCALAPPDATA%\Programs\Blood\bin\blood.exe` on Windows, or the Windows x64 zip from [anomalyco/blood releases](https://github.com/anomalyco/blood/releases)). From the repo root:
 
 ```powershell
 pwsh -NoProfile -File scripts\build-blood.ps1   # builds blood\dist\blood-forge*.exe + smoke
