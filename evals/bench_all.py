@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-command truthful bench for forgers (Wave 2 / T5).
 
-REPRODUCE (verbatim, from the repo root Q:\\PROJECTS\\PERSONAL\\public\\forgers):
+REPRODUCE (verbatim, from the repo root):
 
   python evals/bench_all.py
 

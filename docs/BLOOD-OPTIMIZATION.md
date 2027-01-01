@@ -1,5 +1,25 @@
 # Blood optimization log — 2027-01-01 pass
 
+## Current state (round 7, 2027-01-01)
+
+Supersedes the round-1 result quoted at the top of the dated log below.
+Latest committed honest bench (run 2027-01-01T14:13:48+00:00, 15 reps,
+`python evals/bench/run_honest_bench.py --reps 15`): **Blood wins all
+8 ops** vs Rust/Go/Python — startup_help 9.279, read_small 9.051,
+read_large 10.426, write_small 12.69, write_large 23.3, regex_search
+82.828, regex_replace 95.105, glob_tree 10.135 ms (errors=0, parity
+True on all 7 parity-checked ops). Eval gate:
+`python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
+0 xfail / 0 xpass / 6 skip. Across four consecutive 15-rep runs on the
+round-7 binaries: 8/8 sweep in runs 1, 2 and 4; run 3 flipped only
+`regex_replace` to Go under a host load wave (Blood 95.560 vs Go
+58.853 ms; Blood min 31.344 < Go min 43.219). Canonical bench toolchain: patched dev `blood 0.0.30 (#5d27ccc9,
+store vintage #2e62482c)` via `toolchain/build-toolchain.ps1` +
+`scripts/build-blood-dev.ps1`. Full medians, spread and variance:
+[BLOOD-BENCH.md](BLOOD-BENCH.md); detail in the
+[round 7 section](#round-7---merged-five-lane-baseline-verified--parallel-ioquery-refinement-2027-01-01)
+below. The dated round entries that follow are kept intact as history.
+
 Goal: win every category vs Rust/Go/Python baselines in `docs/BLOOD-BENCH.md`. Result (canonical 15-rep run, 2027-01-01T11:39Z): Blood wins `write_large` outright (in every bench run of this pass); beats Python 8/8; vs Go 5 wins + 2 ties + 1 loss (regex_replace median under bimodal bench-sandbox load — Blood's best rep beats Go's best); trails Rust by ~2 ms on the five startup-dominated small ops. An earlier same-day 9-rep run measured wins on `regex_search` and `regex_replace` too; the regex medians flip between runs under host load waves (see BENCH variance note) while `write_large` and the small-op ordering are stable. All numbers below are local measurements on NECESSE (Ryzen 7 5800X) unless marked as the honest bench. Semantics gate after every code change: `python evals/blood/run_blood_evals.py` stayed **197 pass / 0 fail / 6 skip**; bench parity stayed byte-identical on all ops.
 
 ## Profiling first

@@ -1,6 +1,6 @@
-# forgers evals
+# blood-forge evals
 
-A self-contained, deterministic test ground for the four forger engines, organised by ability: **read / write / regex / glob** (plus a cross-cutting suite: check, hash, retired serve). Engines are per-ability tools — Rust `editrs-{read,write,regex,glob}.exe`, Go `edit-{read,write,regex,glob}.exe`, Blood `editblood-{read,write,regex,glob}.exe`, Python `edit-{read,write,regex,glob}.py`. Clone the repo, build the engines you want, run.
+A self-contained, deterministic test ground for the Blood product and its three baseline engines, organised by ability: **read / write / regex / glob** (plus a cross-cutting suite: check, hash, retired serve). Engines are per-ability tools - Blood (product) `blood-forge-{read,write,regex,glob}.exe` (plus the unified `blood-forge.exe`, which accepts every command), Rust (baseline) `editrs-{read,write,regex,glob}.exe`, Go (baseline) `edit-{read,write,regex,glob}.exe`, Python (baseline) `edit-{read,write,regex,glob}.py`. Clone the repo, build the engines you want, run.
 
 **Ground truth is [../SPEC.md](../SPEC.md), not the engines.** Every case traces to a SPEC rule. Expected values are computed independently in plain Python (string ops, hashlib, json) or taken from the frozen fixture manifest — never from an engine's own output at author time. So a case failure means "engine disagrees with SPEC (or harness bug)", never "engine disagrees with itself".
 
@@ -8,14 +8,14 @@ A self-contained, deterministic test ground for the four forger engines, organis
 
 ## Build the engines
 
-From the repo root (forgers/):
+From the repo root:
 
 | Engine | Build | Binaries the evals look for |
 | --- | --- | --- |
-| Rust (default) | `cargo build --release --target x86_64-pc-windows-gnu --manifest-path rust/Cargo.toml`, then stage `rust/target/x86_64-pc-windows-gnu/release/editrs-*.exe` into `rust/dist/` | `rust/dist/editrs-{read,write,regex,glob}.exe` |
-| Python (fallback) | *no build step (stdlib only)* | `python/edit-{read,write,regex,glob}.py` (run via sys.executable) |
-| Go | `cd go; go build -o dist/edit-read.exe ./cmd/edit-read && go build -o dist/edit-write.exe ./cmd/edit-write && go build -o dist/edit-regex.exe ./cmd/edit-regex && go build -o dist/edit-glob.exe ./cmd/edit-glob` (Go 1.27+; put go.exe on PATH) | `go/dist/edit-{read,write,regex,glob}.exe` |
-| Blood | `scripts/build-blood.ps1` (builds into `blood/dist/`, refuses tracked paths) | `blood/dist/editblood-{read,write,regex,glob}.exe` |
+| Blood (product, default) | `scripts/build-blood.ps1` (builds the unified `blood/dist/blood-forge.exe` and the per-ability tools into `blood/dist/`, refuses tracked paths) | `blood/dist/blood-forge-{read,write,regex,glob}.exe` (per-ability) and `blood/dist/blood-forge.exe` (unified) |
+| Rust (baseline) | `cargo build --release --target x86_64-pc-windows-gnu --manifest-path rust/Cargo.toml`, then stage `rust/target/x86_64-pc-windows-gnu/release/editrs-*.exe` into `rust/dist/` | `rust/dist/editrs-{read,write,regex,glob}.exe` |
+| Python (baseline) | *no build step (stdlib only)* | `python/edit-{read,write,regex,glob}.py` (run via sys.executable) |
+| Go (baseline) | `cd go; go build -o dist/edit-read.exe ./cmd/edit-read && go build -o dist/edit-write.exe ./cmd/edit-write && go build -o dist/edit-regex.exe ./cmd/edit-regex && go build -o dist/edit-glob.exe ./cmd/edit-glob` (Go 1.27+; put go.exe on PATH) | `go/dist/edit-{read,write,regex,glob}.exe` |
 
 Engines you have not built are reported as MISSING with the build command above and **skipped, not failed**. Only if *no* engine is available does a runner exit nonzero.
 
@@ -46,7 +46,7 @@ The shared runner (`python run_evals.py`, from evals/) also accepts: `--engine r
 
 Each case runs against a **copy** of the fixtures in a scratch dir (%TEMP%\forgers-evals-work-<pid>\, deleted afterwards unless --keep-work); originals are never mutated. Every assertion checks the exit code, the stdout shape, and the resulting file bytes. Output ends with per-engine × per-ability totals (pass/fail/xfail/skip) and failure details.
 
-Current counts are generated, not hand-kept here: see [parity-matrix.md](parity-matrix.md). The 6 skips per engine are the retired `serve_*` cases (SPEC §8). There are currently no xfails: the former SPEC-cited xfails (rust jsonset/tomlset/envset fixes, python+blood batch `--no-backup`/`--no-fsync`) were fixed in wave 1 and their markers removed; see `factory/proof/wave2/probe-t4.md` §0.
+Current counts are generated, not hand-kept here: see [parity-matrix.md](parity-matrix.md). The 6 skips per engine are the retired `serve_*` cases (SPEC section 8). There are currently no xfails: the former SPEC-cited xfails (rust jsonset/tomlset/envset fixes, python+blood batch `--no-backup`/`--no-fsync`) were fixed and their markers removed; regenerate the counts with `python evals/run_differential.py --parity`.
 
 ## Differential runner (seeded, oracle-checked)
 
@@ -58,7 +58,7 @@ Current counts are generated, not hand-kept here: see [parity-matrix.md](parity-
 
 How it works: `oracle.py` generates one seeded op sequence against an in-Python model of the SPEC contract (plain hashlib/json/re/string ops — **the oracle never calls an engine**, so expectations cannot leak engine behaviour). The same sequence is replayed through each engine's tools; after every op the full tree digest (relpath -> sha256), the exit code, and (for read-only ops) the exact normalized stdout must match the oracle. Any mismatch is a divergence and fails the run. Op kinds cover write/append/replace (incl. count-fail, hash-guard, CRLF variants), regex, json-set, toml-set, env-set, delete, rename, batch, read windows, grep, glob, hash, check.
 
-Latest run record: `factory/proof/wave2/probe-t4.md` (full and `--quick` totals quoted there; this README does not copy result numbers).
+Tracked records: [parity-matrix.md](parity-matrix.md), `evals/manifest.json`, [../BENCHMARKS.md](../BENCHMARKS.md) and [../docs/BLOOD-BENCH.md](../docs/BLOOD-BENCH.md). Regenerate the matrix with `python evals/run_differential.py --parity`; this README does not copy result numbers.
 
 ## Adversarial runner (damaged corpus, guards, links, concurrency)
 
@@ -74,7 +74,7 @@ Case groups (per engine):
 - **links** — symlink target edited with link preserved, backup beside target (not beside link), dangling symlink refused, hardlink in-place write (nlink and inode preserved).
 - **concurrency** — parallel disjoint edits all land with exact bytes; same-file disjoint pair serializes (both rc0, both applied); stale `--hash` after a landed edit fails rc2 with the landed bytes unchanged.
 
-Latest run record: `factory/proof/wave2/probe-t4.md`.
+Tracked records: [parity-matrix.md](parity-matrix.md) and [../BENCHMARKS.md](../BENCHMARKS.md); regenerate with `python evals/run_differential.py --parity` and `python evals/run_adversarial.py --quick`.
 ## Parity matrix (generated — do not hand-edit)
 
     python evals/run_differential.py --parity
@@ -91,7 +91,7 @@ Runs the four per-home suites against the single shared CASES list and writes [p
 
 **`--quick` semantics (bench):** `bench_all.py --quick` cuts to 3 rounds with the small corpus/hash/huge workloads everywhere (the full run described in results.json used the default 5 rounds and `quick=false`); the legacy `bench_evals.py --quick` likewise cuts rounds and drops large cases. `--render-only` runs no timing at all: it re-renders `bench/summary.md` from the checked-in `bench/results.json` (byte-identical when nothing changed).
 
-Results locations: raw JSON in `bench/results.json`; generated Markdown tables (main table, cold spawn, honest losses) in `bench/summary.md` — medians are copied from the JSON mechanically by the renderer, never hand-typed into docs; per-home JSONs in `evals/<home>/bench-<home>.json`. Latest run record: `factory/proof/wave2/probe-t5.md`.
+Results locations: raw JSON in `bench/results.json`; generated Markdown tables (main table, cold spawn, honest losses) in `bench/summary.md` — medians are copied from the JSON mechanically by the renderer, never hand-typed into docs; per-home JSONs in `evals/<home>/bench-<home>.json`. Tracked records: [../BENCHMARKS.md](../BENCHMARKS.md), [../benchmarks.json](../benchmarks.json) and [../docs/BLOOD-BENCH.md](../docs/BLOOD-BENCH.md); regenerate with `python evals/bench_all.py` (canonical timing runs are maintainer-only - see `docs/BLOOD-BENCH.md`).
 
 Protocol: fixtures are **warm-read before timing** — read and discarded — because on this host a freshly written file costs ~170 ms per 1.9 MB on first read (OS filter scan), identical for every engine. Without warming you would measure the filter, not the wrappers. Workloads run strictly sequentially (one contender at a time) so no bench fights another for CPU; mutating cases get a fresh copy per round, untimed. External baselines (PowerShell cmdlets, Python stdlib snippets) run the same fixtures under the same protocol, and cold spawn is measured separately, never mixed into workload medians.
 

@@ -12,7 +12,7 @@ This module is the engine.  Direct use:
   python evals/bench/run_bench.py --render-only  # summary.md regenerated from results.json
 
 Protocol (identical for every contender):
-  fixtures generated seeded under S:\\artifacts\\wave2-bench\\<run> and
+  fixtures generated seeded under %TEMP%\\blood-forge-bench\\<run> and
   deleted afterwards; each timed run gets a fresh copy (mutating cases)
   warm-read immediately before timing so OS first-touch cost is excluded
   for all; runs are strictly sequential (never parallel benches);
@@ -35,6 +35,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,7 +44,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO = SCRIPT_DIR.parent.parent
 RESULTS_JSON = SCRIPT_DIR / "results.json"
 SUMMARY_MD = SCRIPT_DIR / "summary.md"
-SCRATCH_ROOT = Path(r"S:\artifacts\wave2-bench")
+SCRATCH_ROOT = Path(tempfile.gettempdir()) / "blood-forge-bench"
 SEED = 20261227
 FORGERS = ["forgers-rust", "forgers-go", "forgers-blood", "forgers-python"]
 BASELINES = ["baseline-powershell", "baseline-python-stdlib"]
@@ -58,10 +59,10 @@ ENGINE_TOOLS = {
                    "write": REPO / "go" / "dist" / "edit-write.exe",
                    "regex": REPO / "go" / "dist" / "edit-regex.exe",
                    "glob": REPO / "go" / "dist" / "edit-glob.exe"},
-    "forgers-blood": {"read": REPO / "blood" / "dist" / "editblood-read.exe",
-                      "write": REPO / "blood" / "dist" / "editblood-write.exe",
-                      "regex": REPO / "blood" / "dist" / "editblood-regex.exe",
-                      "glob": REPO / "blood" / "dist" / "editblood-glob.exe"},
+    "forgers-blood": {"read": REPO / "blood" / "dist" / "blood-forge-read.exe",
+                      "write": REPO / "blood" / "dist" / "blood-forge-write.exe",
+                      "regex": REPO / "blood" / "dist" / "blood-forge-regex.exe",
+                      "glob": REPO / "blood" / "dist" / "blood-forge-glob.exe"},
 }
 BUILD_HINTS = {
     "forgers-rust": "cd rust && cargo build --release --target x86_64-pc-windows-gnu (then copy target binaries to rust/dist/ per existing bench_rust.py layout)",
@@ -475,7 +476,7 @@ def main(argv=None):
     ap.add_argument("--quick", action="store_true", help="3 rounds, 120-file corpus, 1MiB hash, 20k-line huge")
     ap.add_argument("--rounds", type=int, default=5, help="rounds per case (full default 5)")
     ap.add_argument("--render-only", action="store_true", help="regenerate summary.md from existing results.json")
-    ap.add_argument("--keep-scratch", action="store_true", help="do not delete S:\\artifacts\\wave2-bench scratch (debug)")
+    ap.add_argument("--keep-scratch", action="store_true", help="do not delete the %%TEMP%%\\blood-forge-bench scratch (debug)")
     args = ap.parse_args(argv)
 
     if args.render_only:
@@ -523,7 +524,7 @@ def main(argv=None):
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "rounds": rounds,
         "quick": bool(args.quick),
-        "protocol": "seeded fixtures under S:\\artifacts\\wave2-bench scratch (deleted after run); "
+        "protocol": "seeded fixtures under %TEMP%\\blood-forge-bench scratch (deleted after run); "
                     "fresh copy per timed run for mutating cases; warm-read before every timed run; "
                     "sequential only; median ms; cold spawn measured separately",
         "fixtures": meta,

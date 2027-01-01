@@ -218,7 +218,7 @@ Full contract: [SPEC.md](SPEC.md). Design rationale and rejected alternatives:
 ## Re-run the benchmarks
 
 ```powershell
-python evals\bench\run_honest_bench.py   # repo root; writes BENCHMARKS.md/.json/.csv
+python evals\bench\run_honest_bench.py --reps 15   # repo root; writes BENCHMARKS.md/.json/.csv
 ```
 
 Label the table STALE and regenerate after any engine version change, host

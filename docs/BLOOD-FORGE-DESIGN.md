@@ -27,7 +27,7 @@ Count/hash guards, encoding tiers (UTF-8/UTF-16LE/BE preserved, Latin-1 byte-pre
 
 ## Performance posture (measured 2027-01-01, docs/BLOOD-BENCH.md)
 
-Blood beats Python on all 8 ops and Go on 6/8, wins `regex_search`, and loses to Rust on 7/8. Known gaps, in order: `regex_replace` (Blood slowest), `write_large` (2.1x behind Rust). Next steps: `blood profile` on those two ops, then byte-slice/`Bytes` hot-path work per `blood guide perf`; re-run the honest bench after each change and publish whatever it says.
+Latest committed run (2027-01-01T14:13:48+00:00, 15 reps, `docs/BLOOD-BENCH.md`): **Blood wins all 8 ops** vs Rust, Go and Python — startup_help 9.279 (Rust 10.385 / Go 14.155 / Python 42.004), read_small 9.051, read_large 10.426, write_small 12.69, write_large 23.3, regex_search 82.828, regex_replace 95.105 (Go 102.798), glob_tree 10.135 ms, errors=0, parity all True; Blood evals 197 pass / 0 fail / 6 skip. Across four consecutive 15-rep runs on the round-7 binaries, Blood swept all 8 in runs 1, 2 and 4; run 3 flipped only `regex_replace` to Go under a host load wave (Blood 95.560 vs Go 58.853 ms; Blood min 31.344 < Go min 43.219). Remaining gaps, in order: `regex_replace` load sensitivity (12 MB read/stage/fsync/rename on both sides), then the ~0.6-1.5 ms small-op margins over Rust. Re-run the honest bench after each change and publish whatever it says.
 
 ## Non-goals
 

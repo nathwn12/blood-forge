@@ -4,7 +4,7 @@ Ultra-fast, BOM-proof, guarded read/write/regex/glob file tooling **written in B
 
 ---
 
-[Quickstart](#quickstart) · [Commands](#commands) · [Guarantees](#guarantees) · [Benchmarks](#benchmarks) · [Build](#build) · [Layout](#layout) · [Docs](#docs)
+[Quickstart](#quickstart) · [Commands](#commands) · [Guarantees](#guarantees) · [Benchmarks](#benchmarks) · [Build](#build) · [Layout](#layout) · [Docs](#docs) · [License](#license)
 
 ## Quickstart
 
@@ -16,6 +16,8 @@ pwsh -NoProfile -File scripts\build-blood.ps1   # builds blood\dist\blood-forge*
 .\blood\dist\blood-forge.exe replace hello.txt blood-forge tools --count 1
 .\blood\dist\blood-forge-read.exe check hello.txt
 ```
+
+No toolchain handy? The GitHub release `v0.2.0` ships Windows x64 builds of all five binaries (unsigned) — download, put them on your PATH, and skip the build.
 
 Per-ability binaries (`blood-forge-read.exe`, `-write`, `-regex`, `-glob`) refuse foreign commands rc2; the unified `blood-forge.exe` accepts every command. Repeating the `replace` above refuses rc2 and changes nothing:
 
@@ -87,3 +89,7 @@ Canonical bench binaries use the patched toolchain (`toolchain/build-toolchain.p
 - [docs/BLOOD-FORGE-DESIGN.md](docs/BLOOD-FORGE-DESIGN.md) — naming/layout decisions and why
 - [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md) — measured head-to-head results and gaps
 - [BENCHMARKS.md](BENCHMARKS.md) — generated per-op bench detail · [SKILL.md](SKILL.md) — agent usage/install · [FORGERS-DESIGN.md](FORGERS-DESIGN.md) — superseded parity-era design (history)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -27,7 +27,7 @@ silently worked around.
 
 | Lane | Owns | Tools |
 |---|---|---|
-| Blood (product) | `blood/*.blood`, `scripts/build-blood.ps1` | `blood-forge.exe` + `blood-forge-{read,write,regex,glob}.exe` |
+| Blood (product) | `blood/*.blood`, `scripts/build-blood.ps1`, `scripts/build-blood-dev.ps1` | `blood-forge.exe` + `blood-forge-{read,write,regex,glob}.exe` |
 | Rust (baseline) | `rust/src/`, `rust/src/bin/`, `rust/Cargo.toml` | `editrs-{read,write,regex,glob}.exe` |
 | Go (baseline) | `go/cmd/`, `go/internal/forger/`, `go/go.mod` | `edit-{read,write,regex,glob}.exe` |
 | Python (baseline) | `python/edit-*.py`, `python/forgers_pkg/` | `edit-{read,write,regex,glob}.py` |
@@ -55,7 +55,20 @@ go build -o dist/edit-regex.exe ./cmd/edit-regex
 go build -o dist/edit-glob.exe  ./cmd/edit-glob
 Pop-Location
 
-pwsh -NoProfile -File scripts\build-blood.ps1   # Blood dist: this script only
+pwsh -NoProfile -File scripts\build-blood.ps1   # Blood dist (stock released blood 0.0.30): this script only
+pwsh -NoProfile -File scripts\build-blood-dev.ps1  # canonical bench build: patched dev toolchain
+```
+
+Canonical bench binaries are built with the patched dev toolchain
+(`toolchain/build-toolchain.ps1`, then `scripts/build-blood-dev.ps1`:
+`blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)` — upstream
+`anomalyco/blood` @ `39173b2f` + patches 0001 static CRT and 0002 minimal
+Windows entry). `scripts/build-blood.ps1` builds the same forge source
+with released blood 0.0.30 (dynamic CRT, slower spawn floor) and is the
+documented stock build. Both scripts build the same five binaries into
+`blood/dist/`.
+
+```powershell
 
 # Python: no build step. Shims + forgers_pkg travel together, stdlib only.
 
@@ -73,7 +86,9 @@ only, no cgo; Blood no deps; Python stdlib only.
   expectations from SPEC and calls no engine.
 - Help matrix: no-args rc2 + usage on stderr; `--help` and `<cmd> --help` rc0
   in every engine.
-- Install smoke: all 16 tools present in the harness home and round-tripping
+- Install smoke: all 17 tool files present in the harness home (5 Blood
+  `blood-forge*.exe` incl. the unified binary, 4 Rust, 4 Go, 4 Python shims;
+  18 files with `forgers_pkg/__init__.py`) and round-tripping
   read/write/regex/glob from a foreign cwd, with SHA-256 source==dest.
 - The implementer never grades their own lane: verdicts come from a fresh
   re-run, not the builder's log.
@@ -96,9 +111,11 @@ transfer to another OS/arch.
 - Scratch only under `$env:TEMP`. Fixture bulk is never committed (manifest
   hash+size only). `dist/` is gitignored build output, pinned by SHA-256 in
   `benchmarks.json`. Sweep `*.pre-edit.bak` and probe junk from the repo root.
-- Selection law (SKILL.md §Selection): explicit preference > capability >
-  availability > per-op benchmark winner > tie-break Rust. Speed never
-  overrides a stated preference or a capability need.
+- Selection law (SKILL.md §Selection): explicit preference > capability
+  > availability > per-op benchmark winner > tie-break (within 1.05x):
+  Blood (product), then lower spawn cost, then Rust, Go, Python.
+  Speed never overrides a stated preference or a capability need.
 - Probe toolchains on any new host before estimating (`python --version`,
-  `go version`, `cargo --version`, `blood -V`). Blood 0.0.25 was verified on
-  the design host; re-probe, don't assume.
+  `go version`, `cargo --version`, `blood -V`). Blood 0.0.30 is the current
+  verified release (canonical bench: patched dev `blood 0.0.30
+  (#5d27ccc9, store vintage #2e62482c)`); re-probe, don't assume.
