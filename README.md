@@ -66,20 +66,20 @@ Two surfaces, one engine: `blood-forge.exe <command> ...` for everything, or the
 
 ## Benchmarks
 
-Measured 2027-01-01 (latest run 14:13 UTC), honest CLI-spawn bench (`python evals/bench/run_honest_bench.py --reps 15`, parity checked, errors 0) on the patched Blood toolchain (`blood 0.0.30 #5d27ccc9`: static-CRT link + minimal Windows entry). **Blood wins all 8 operations against Rust, Go and Python** on this run: spawn floor 9.279 ms vs Rust 10.385 / Go 14.155 / Python 42.004, and faster on every read/write/regex/glob op. Across four consecutive 15-rep runs, Blood swept all 8 in three; the load-sensitive `regex_replace` flipped to Go under a host wave in one run while Blood's minimum stayed lower (31.344 vs 43.219 ms) — see the variance note in [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md). Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
+Measured 2027-01-01 (latest run 18:20 UTC), honest CLI-spawn bench (`python evals/bench/run_honest_bench.py --reps 15`, parity checked, errors 0) on the patched Blood toolchain (`blood 0.0.30 #5d27ccc9`: static-CRT link + minimal Windows entry). **Blood wins all 8 operations against Rust, Go and Python** on this run: spawn floor 10.161 ms vs Rust 11.493 / Go 17.335 / Python 45.916, and faster on every read/write/regex/glob op. This run followed the completed round-6 Blood optimizations (direct path lock offsets and absolute-glob suffix walk); the raw tables carry the per-op spread from host load, detailed in [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md). Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
 
 | Op | Rust | Go | **Blood** | Python |
 |---|---:|---:|---:|---:|
-| startup_help | 10.385 | 14.155 | **9.279** | 42.004 |
-| read_small | 10.298 | 13.539 | **9.051** | 40.897 |
-| read_large | 11.122 | 14.737 | **10.426** | 43.74 |
-| write_small | 14.212 | 17.718 | **12.69** | 48.951 |
-| write_large | 28.9 | 34.6 | **23.3** | 69.92 |
-| regex_search | 132.153 | 153.864 | **82.828** | 209.951 |
-| regex_replace | 149.788 | 102.798 | **95.105** | 142.357 |
-| glob_tree | 11.189 | 17.132 | **10.135** | 63.586 |
+| startup_help | 11.493 | 17.335 | **10.161** | 45.916 |
+| read_small | 11.838 | 16.557 | **10.121** | 44.041 |
+| read_large | 16.749 | 22.161 | **14.603** | 62.806 |
+| write_small | 32.642 | 45.032 | **29.731** | 98.637 |
+| write_large | 56.512 | 60.02 | **42.927** | 111.757 |
+| regex_search | 140.28 | 150.743 | **80.076** | 170.869 |
+| regex_replace | 143.126 | 51.302 | **40.441** | 102.724 |
+| glob_tree | 12.928 | 19.686 | **10.943** | 62.171 |
 
-_Median ms per invocation; bold = winner (Blood on all 8 in the committed run). See BLOOD-BENCH.md for spread, parity and the four-run variance note._
+_Median ms per invocation; bold = winner (Blood on all 8 in the committed run). See BLOOD-BENCH.md for spread, parity and the host-load note._
 
 ## Build
 

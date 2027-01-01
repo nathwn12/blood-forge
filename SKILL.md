@@ -11,23 +11,25 @@ description: Guarded, atomic file read/write/regex/glob tools, Blood product wit
 
 | Operation | Default | Median | Runner-up |
 |---|---|---|---|
-| startup (spawn floor) | Blood | 9.279 ms | Rust 10.385 ms |
-| read small / large | Blood | 9.051 / 10.426 ms | Rust 10.298 / 11.122 ms |
-| write small / large | Blood | 12.69 / 23.3 ms | Rust 14.212 / 28.9 ms |
-| grep (regex over 650-file tree) | Blood | 82.828 ms | Rust 132.153 ms |
-| glob (`**/*.txt`, 650 files) | Blood | 10.135 ms | Rust 11.189 ms |
-| regex replace (count=1, 12 MB copy) | Blood | 95.105 ms | Go 102.798 ms / Rust 149.788 ms |
+| startup (spawn floor) | Blood | 10.161 ms | Rust 11.493 ms |
+| read small / large | Blood | 10.121 / 14.603 ms | Rust 11.838 / 16.749 ms |
+| write small / large | Blood | 29.731 / 42.927 ms | Rust 32.642 / 56.512 ms |
+| grep (regex over 650-file tree) | Blood | 80.076 ms | Rust 140.28 ms |
+| glob (`**/*.txt`, 650 files) | Blood | 10.943 ms | Rust 12.928 ms |
+| regex replace (count=1, 12 MB copy) | Blood | 40.441 ms | Go 51.302 ms / Rust 143.126 ms |
 
-Blood won all 8 operations in the committed run and in 3 of 4 consecutive
-15-rep runs. Only `regex_replace` flipped once to Go under a host load wave
-(Blood min 31.344 vs Go 43.219 ms); it reads/stages/fsyncs the 12 MB copy on
-both sides, so re-run the bench before quoting a single load-wave median.
-Python pays a ~40 ms spawn floor and wins nothing on speed, but it is the only
-engine for backreference patterns (and one of two for lookahead).
+Blood won all 8 operations in the committed clean-tree 15-rep run after the
+round-6 optimizations (and in two earlier 15-rep runs of the same binaries).
+The committed run had wide host-load spread on the write ops (detailed in
+[BENCHMARKS.md](BENCHMARKS.md) and [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md));
+`regex_replace` reads/stages/fsyncs the 12 MB copy on both sides, so re-run
+the bench before quoting a single load-wave median. Python pays a ~44 ms spawn
+floor and wins nothing on speed, but it is the only engine for backreference
+patterns (and one of two for lookahead).
 
-Small ops are startup-dominated (Blood `read_small` 9.051 ms vs its 9.279 ms
-spawn floor); large ops show true throughput (Blood `write_large` 23.3 ms vs
-Python 69.92 ms).
+Small ops are startup-dominated (Blood `read_small` 10.121 ms vs its 10.161 ms
+spawn floor); large ops show true throughput (Blood `write_large` 42.927 ms vs
+Python 111.757 ms).
 
 ## Selection rules (in order — first match wins)
 
