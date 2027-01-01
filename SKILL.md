@@ -1,33 +1,33 @@
 ---
 name: forgers
-description: Guarded, atomic file read/write/regex/glob tools in four engines (Rust, Go, Blood, Python) with one frozen CLI contract. Use instead of built-in file tools when you need byte-exact writes, guard checks (--count/--hash), encoding/newline preservation, or cross-engine parity. Default engine is Rust unless you state a preference or need Python-only regex constructs.
+description: Guarded, atomic file read/write/regex/glob tools, Blood product with Rust/Go/Python baselines under one frozen CLI contract. Use instead of built-in file tools when you need byte-exact writes, guard checks (--count/--hash), encoding/newline preservation, or cross-engine parity. Default engine is Blood unless you state a preference or need Python-only regex constructs.
 ---
 
-# forgers — default choice first
+# forgers — Blood product first
 
-**Use Rust by default.** Measured 2026-12-30 on the NECESSE host
-(Reproduce: `python evals/bench/run_honest_bench.py`; full table in
-[BENCHMARKS.md](BENCHMARKS.md)):
+**Use Blood by default.** Measured 2027-01-01 on the NECESSE host
+(Reproduce: `$env:BLOOD_EXE='S:\artifacts\blood-dev-mt\bin\blood.exe'; python evals/bench/run_honest_bench.py --reps 15`; full table in
+[BENCHMARKS.md](BENCHMARKS.md) and [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md)):
 
 | Operation | Default | Median | Runner-up |
 |---|---|---|---|
-| startup (spawn floor) | Rust | 5.921 ms | Blood 6.611 ms |
-| read small / large | Rust | 6.02 / 6.328 ms | Blood 7.173 / 7.691 ms |
-| write small / large | Rust | 9.821 / 22.349 ms | Blood / Go |
-| grep (regex over 650-file tree) | Rust | 101.365 ms | Blood 112.442 ms |
-| glob (`**/*.txt`, 650 files) | Rust | 7.573 ms | Blood 9.317 ms |
-| regex replace (count=1, 12 MB copy) | Go | 75.702 ms | Python 143.134 ms (noisy — see below) |
+| startup (spawn floor) | Blood | 9.279 ms | Rust 10.385 ms |
+| read small / large | Blood | 9.051 / 10.426 ms | Rust 10.298 / 11.122 ms |
+| write small / large | Blood | 12.69 / 23.3 ms | Rust 14.212 / 28.9 ms |
+| grep (regex over 650-file tree) | Blood | 82.828 ms | Rust 132.153 ms |
+| glob (`**/*.txt`, 650 files) | Blood | 10.135 ms | Rust 11.189 ms |
+| regex replace (count=1, 12 MB copy) | Blood | 95.105 ms | Go 102.798 ms / Rust 149.788 ms |
 
-Python pays a ~28.5 ms spawn floor on every invocation and wins nothing on
-speed, but it is the only engine for backreference patterns (and one of two
-for lookahead). Blood won no operation in this run; it is closest on startup
-and `read_large`.
+Blood won all 8 operations in the committed run and in 3 of 4 consecutive
+15-rep runs. Only `regex_replace` flipped once to Go under a host load wave
+(Blood min 31.344 vs Go 43.219 ms); it reads/stages/fsyncs the 12 MB copy on
+both sides, so re-run the bench before quoting a single load-wave median.
+Python pays a ~40 ms spawn floor and wins nothing on speed, but it is the only
+engine for backreference patterns (and one of two for lookahead).
 
-Small ops are startup-dominated (Rust `read_small` 6.02 ms vs its 5.921 ms
-spawn floor); large ops show true throughput (Rust `write_large` 22.3 ms vs
-Python 53.1 ms). The `regex_replace` margin is high-variance (Go spread
-44.7–155.7 ms; a 7-rep trial crowned Python) — treat Go's win there as
-provisional, and re-run the benchmark before quoting it.
+Small ops are startup-dominated (Blood `read_small` 9.051 ms vs its 9.279 ms
+spawn floor); large ops show true throughput (Blood `write_large` 23.3 ms vs
+Python 69.92 ms).
 
 ## Selection rules (in order — first match wins)
 
@@ -40,19 +40,20 @@ provisional, and re-run the benchmark before quoting it.
    smoke-tested on this host.
 4. **Per-op winner** from the latest sealed benchmark on this host/platform
    (table above; Windows numbers never transfer to another OS/arch).
-5. **Tie-break** (within 1.05x): Rust, then lower spawn cost, then Python.
+5. **Tie-break** (within 1.05x): Blood (product), then lower spawn cost, then
+   Rust, Go, Python.
 
 **Fallback when the default is missing** (binary absent or fails to run):
-Rust → Go (Blood for pure read/startup-shaped work) → Python. Tell the caller
-on stderr when you fall back; never substitute silently mid-operation.
-Python is always the last resort: it needs only `python` on PATH.
+Rust → Go → Python. Tell the caller on stderr when you fall back; never
+substitute silently mid-operation. Python is always the last resort: it needs
+only `python` on PATH.
 
 ## Probe before use (30 seconds)
 
 ```powershell
 python --version; go version; cargo --version; blood -V
 rustup target list --installed   # must list x86_64-pc-windows-gnu for the Rust build below
-Test-Path "$env:USERPROFILE\.config\muse\_tools\forgers\editrs-read.exe"
+Test-Path "$env:USERPROFILE\.config\muse\_tools\forgers\blood-forge-read.exe"
 ```
 
 Then one foreign-cwd smoke read from `$env:TEMP` before trusting an install:
@@ -60,7 +61,7 @@ Then one foreign-cwd smoke read from `$env:TEMP` before trusting an install:
 ```powershell
 $probe = Join-Path $env:TEMP "forgers-probe.txt"
 [IO.File]::WriteAllText($probe, "hello needle`n")
-& "$env:USERPROFILE\.config\muse\_tools\forgers\editrs-read.exe" read $probe --head=1
+& "$env:USERPROFILE\.config\muse\_tools\forgers\blood-forge-read.exe" read $probe --head=1
 ```
 
 ## Self-install (repo root = this repo)
@@ -108,7 +109,7 @@ pwsh -NoProfile -File scripts\install-to-tools.ps1 -TargetDir "$env:USERPROFILE\
 ```
 
 Harness home after install: `C:\Users\nathan\.config\muse\_tools\forgers\`
-holds all 16 tools (`editrs-*`, `edit-*`, `editblood-*`, `edit-*.py` +
+holds the product and baseline tools (`blood-forge-*`, `editrs-*`, `edit-*`, `edit-*.py` +
 `forgers_pkg\`). That copy is generated by the script only — never hand-patch
 it; fix the repo engine and re-run the installer.
 
@@ -117,7 +118,7 @@ read/write/regex/glob with rc0:
 
 ```powershell
 $F = "$env:USERPROFILE\.config\muse\_tools\forgers"
-$names = @("editrs-read.exe","editrs-write.exe","editrs-regex.exe","editrs-glob.exe","edit-read.exe","edit-write.exe","edit-regex.exe","edit-glob.exe","editblood-read.exe","editblood-write.exe","editblood-regex.exe","editblood-glob.exe","edit-read.py","edit-write.py","edit-regex.py","edit-glob.py","forgers_pkg\__init__.py")
+$names = @("blood-forge.exe","blood-forge-read.exe","blood-forge-write.exe","blood-forge-regex.exe","blood-forge-glob.exe","editrs-read.exe","editrs-write.exe","editrs-regex.exe","editrs-glob.exe","edit-read.exe","edit-write.exe","edit-regex.exe","edit-glob.exe","edit-read.py","edit-write.py","edit-regex.py","edit-glob.py","forgers_pkg\__init__.py")
 $missing = @($names | Where-Object { -not (Test-Path -LiteralPath (Join-Path $F $_)) })
 if ($missing) { throw "missing from harness home: $($missing -join ', ')" }
 $work = Join-Path $env:TEMP "forgers-smoke-$PID"
@@ -137,10 +138,10 @@ Copy-Item $seed $work\go.txt -Force
 & "$F\edit-glob.exe" glob "*.txt" "--root=$work"
 [IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
 Copy-Item $seed $work\blood.txt -Force
-& "$F\editblood-read.exe" read $work\blood.txt --head=1
-& "$F\editblood-write.exe" write $work\blood.txt --text "changed needle" --no-backup
-& "$F\editblood-regex.exe" grep needle $work\blood.txt
-& "$F\editblood-glob.exe" glob "*.txt" "--root=$work"
+& "$F\blood-forge-read.exe" read $work\blood.txt --head=1
+& "$F\blood-forge-write.exe" write $work\blood.txt --text "changed needle" --no-backup
+& "$F\blood-forge-regex.exe" grep needle $work\blood.txt
+& "$F\blood-forge-glob.exe" glob "*.txt" "--root=$work"
 [IO.File]::WriteAllText($seed, "hello needle`nsecond line`n")
 Copy-Item $seed $work\py.txt -Force
 python "$F\edit-read.py" read $work\py.txt --head=1
@@ -158,7 +159,7 @@ command set. Positional payload refuses rc2 — always `--text` or `--from`.
 ```powershell
 $F = "$env:USERPROFILE\.config\muse\_tools\forgers"
 
-# Rust (default)
+# Rust (baseline)
 & "$F\editrs-read.exe"  read FILE.txt --head=20          # also --tail=N / --lines=A-B / --full
 & "$F\editrs-read.exe"  check FILE.txt                   # bytes/bom/nl/json/sha256
 & "$F\editrs-read.exe"  hash FILE.txt                    # <sha256>  <path>
@@ -177,11 +178,11 @@ $F = "$env:USERPROFILE\.config\muse\_tools\forgers"
 & "$F\edit-regex.exe" grep PATTERN FILE.txt
 & "$F\edit-glob.exe"  glob "**/*.txt"
 
-# Blood — identical grammar, editblood-*.exe
-& "$F\editblood-read.exe"  read FILE.txt --head=20
-& "$F\editblood-write.exe" write FILE.txt --from payload.txt
-& "$F\editblood-regex.exe" grep PATTERN FILE.txt
-& "$F\editblood-glob.exe"  glob "**/*.txt"
+# Blood (product, default) — identical grammar, blood-forge-*.exe
+& "$F\blood-forge-read.exe"  read FILE.txt --head=20
+& "$F\blood-forge-write.exe" write FILE.txt --from payload.txt
+& "$F\blood-forge-regex.exe" grep PATTERN FILE.txt
+& "$F\blood-forge-glob.exe"  glob "**/*.txt"
 
 # Python — identical grammar, python prefix required
 python "$F\edit-read.py"  read FILE.txt --head=20

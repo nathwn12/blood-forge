@@ -249,3 +249,41 @@ Blood A/B (101-rep interleaved medians, two runs, MT `0001`-only vs MT+`0002`): 
 - Caps (1023 argv / 4095 env) and the 32 KiB command-line buffer are the entry's hard limits; forge/compiler-class CLIs sit orders of magnitude below them. Programs built with the patched compiler also get the entry (including a future self-hosted `blood.exe` rebuild) - the compiler binary itself is seed-built with the *released* compiler, so it keeps the normal CRT entry today.
 - `0001` patch file normalized CRLF -> LF plus `toolchain/patches/.gitattributes` (`*.patch eol=lf`): plain `git apply` of the CRLF patch failed against the LF upstream tree on this host; both patches now apply cleanly in order on pristine `39173b2f` (verified).
 
+
+
+## Round 7 - merged five-lane baseline verified + parallel io/query refinement (2027-01-01)
+
+Goal: resume the paused merged tree, confirm the five earlier swarm lanes actually win all 8 honest-bench categories, then run two parallel lanes for a further boost.
+
+### Baseline check at `2c296d8` (five prior lanes merged)
+
+Rebuilt with the patched dev toolchain via `scripts/build-blood-dev.ps1` (`blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)`), evals `197 pass / 0 fail / 6 skip`, one serialized 15-rep honest bench: Blood won **all 8** vs Rust/Go/Python on the first run of the merged tree (startup_help 7.731 / read_small 8.755 / read_large 7.637 / write_small 10.606 / write_large 17.958 / regex_search 58.58 / regex_replace 29.551 / glob_tree 9.276 ms; Rust 9.405 / 9.532 / 8.108 / 11.904 / 24.408 / 98.553 / 124.405 / 11.317; Go 13.224 / 12.969 / 10.687 / 14.336 / 27.916 / 111.344 / 38.724 / 16.597). The merged lanes were entry `b7804ac` (toolchain patch 0002 minimal Windows entry), dispatch `64d29ab`, read `d3bd16f`, glob `2410e63`, write `b804489`; merges `2ddfa34`, `a3032f4`, `c95e056`, `fda62ca`, `2c296d8`.
+
+### Two parallel lanes from `2c296d8`
+
+Provisioned manually with `swarm.mjs start ... main io,query` (two disjoint write scopes; no `delegate_task isolation:"worktree"`), both on `opencode-go/muse-ember-1.1#high`.
+
+- **`swarm/io` @ `708346d`** (`bloodforge-read.blood`, `bloodforge-write.blood`, `main.blood`, `read.blood`): read entry no longer provides `PoolTasks` (read/check/hash never need tasks); write stub gates first and provides the pool only around `batch`, with `run_write_plain` for the rest; head/lines stream read drops the redundant `Fs.size` before the already-bounded 8 KiB guard. Evals 197/0/6; 60-case baseline-vs-new rc/stdout/stderr/file parity battery 0 diffs.
+- **`swarm/query` @ `4952d41`** (`glob.blood`, `regex.blood`): deferred UTF-8 validation in `grep_one_file` for no-BOM files with an ASCII literal/required prefix (validate only hit files; miss raw bytes implies miss in both UTF-8 and Latin-1 tiers; invalid hit falls back to the Latin-1 text tier), `grep_text_tier` line iteration without `split_lines` allocations, move joins, and `rx_literal_template` drops `rx.prog.clone()`. Evals 197/0/6; 61-case parity battery byte-identical. Its short 3-rep grep A/B was load-inflated and flat (old 85.8 / new 87.1 ms) because `validate_utf8` is SIMD-cheap and hidden under parallel grep; the work reduction was kept and judged by the canonical serialized bench.
+- Rejected: glob dedup clone removal (Blood's `for` borrows, clone required); elide_line clone removal (out of lane scope / near-zero); regex_replace streaming/temp redesign (parity risk; see remaining gaps).
+
+Integrated as `d99dea4` (io merge) and `eb36619` (query merge). Rebuilt + smoke per-tool ok; evals 197/0/6.
+
+### Post-integration honest bench (4 x 15 reps, serialized, quiet-ish host)
+
+Runs 1, 2 and 4 swept all 8 vs Rust/Go/Python; run 3 flipped only `regex_replace` to Go under a host load wave. Committed generated output = run 4 (all 8 Blood winners; errors 0; parity all True every run):
+
+| Op | Rust | Go | Blood | Python | Winner |
+|---|---:|---:|---:|---:|---|
+| startup_help | 10.385 | 14.155 | 9.279 | 42.004 | blood |
+| read_small | 10.298 | 13.539 | 9.051 | 40.897 | blood |
+| read_large | 11.122 | 14.737 | 10.426 | 43.74 | blood |
+| write_small | 14.212 | 17.718 | 12.69 | 48.951 | blood |
+| write_large | 28.9 | 34.6 | 23.3 | 69.92 | blood |
+| regex_search | 132.153 | 153.864 | 82.828 | 209.951 | blood |
+| regex_replace | 149.788 | 102.798 | 95.105 | 142.357 | blood |
+| glob_tree | 11.189 | 17.132 | 10.135 | 63.586 | blood |
+
+`regex_replace` is bimodal for every engine because both sides read 12 MB + stage/fsync/rename; run 3 medians were Blood 95.560 vs Go 58.853 while Blood's minimum was still lower (31.344 vs 43.219). Runs 1/2/4 Blood medians: run 1 33.018 vs Go 45.467; run 2 81.374 vs Go 143.975; run 4 95.105 vs Go 102.798. Every other category was won in all four runs. Full spread, hashes and raw runs are in `benchmarks.json`; human summary in `docs/BLOOD-BENCH.md`.
+
+Remaining gaps: `regex_replace` load sensitivity (output buffer copy + std durable write; streaming/temp rewrite deferred for parity); spawn floor now Blood-minus-Rust ~1.1 ms from patch 0002; small-op margins 0.6-1.5 ms; unified `blood-forge.exe` still constructs the pool for `run_tool("all")`; `regex_search` per-file allocations. Fresh-dest staging keeps `Clock.now()+attempt` seed (non-CSPRNG, mitigated by per-target lock + CreateNew + retry) rather than paying bcrypt on the fast path.

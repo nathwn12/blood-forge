@@ -45,16 +45,20 @@ Two surfaces, one engine: `blood-forge.exe <command> ...` for everything, or the
 
 ## Benchmarks
 
-Measured 2027-01-01, honest CLI-spawn bench (`python evals/bench/run_honest_bench.py --reps 15`, parity checked, errors 0). Blood beats Python 8/8 and Go 8/8, wins `write_large`, `regex_search` and `regex_replace` against every engine, and trails Rust only on the five startup-dominated small ops (~1.2–2.0 ms process-spawn floor — the Blood 0.0.30 runtime-init floor, not app code). The regex_replace median is load-sensitive in the bench sandbox — see the variance note in [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md). Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
+Measured 2027-01-01 (latest run 14:13 UTC), honest CLI-spawn bench (`python evals/bench/run_honest_bench.py --reps 15`, parity checked, errors 0) on the patched Blood toolchain (`blood 0.0.30 #5d27ccc9`: static-CRT link + minimal Windows entry). **Blood wins all 8 operations against Rust, Go and Python** on this run: spawn floor 9.279 ms vs Rust 10.385 / Go 14.155 / Python 42.004, and faster on every read/write/regex/glob op. Across four consecutive 15-rep runs, Blood swept all 8 in three; the load-sensitive `regex_replace` flipped to Go under a host wave in one run while Blood's minimum stayed lower (31.344 vs 43.219 ms) — see the variance note in [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md). Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
 
 | Op | Rust | Go | **Blood** | Python |
 |---|---:|---:|---:|---:|
-| read_small | 8.33 | 11.32 | **10.22** | 34.68 |
-| write_large | 27.67 | 31.46 | **25.05** | 60.41 |
-| regex_search | 101.92 | 116.38 | **64.96** | 134.89 |
-| glob_tree | 10.37 | 16.52 | **12.33** | 58.75 |
+| startup_help | 10.385 | 14.155 | **9.279** | 42.004 |
+| read_small | 10.298 | 13.539 | **9.051** | 40.897 |
+| read_large | 11.122 | 14.737 | **10.426** | 43.74 |
+| write_small | 14.212 | 17.718 | **12.69** | 48.951 |
+| write_large | 28.9 | 34.6 | **23.3** | 69.92 |
+| regex_search | 132.153 | 153.864 | **82.828** | 209.951 |
+| regex_replace | 149.788 | 102.798 | **95.105** | 142.357 |
+| glob_tree | 11.189 | 17.132 | **10.135** | 63.586 |
 
-_Median ms per invocation; bold = the product column, not the winner. See BLOOD-BENCH.md for all 8 ops._
+_Median ms per invocation; bold = winner (Blood on all 8 in the committed run). See BLOOD-BENCH.md for spread, parity and the four-run variance note._
 
 ## Build
 
@@ -64,7 +68,7 @@ python evals\blood\run_blood_evals.py                    # SPEC suite vs Blood: 
 python evals\bench\run_honest_bench.py                   # head-to-head vs baselines (regenerates BENCHMARKS.*)
 ```
 
-Baselines (for benchmarks/differential testing only — see [baselines/README.md](baselines/README.md)): Rust `cargo build --release --manifest-path rust\Cargo.toml`, Go `go build` in `go\`, Python shims need no build.
+Canonical bench binaries use the patched toolchain (`toolchain/build-toolchain.ps1` + `scripts/build-blood-dev.ps1`); `scripts/build-blood.ps1` remains the released-0.0.30 build (same forge source, slower dynamic-CRT spawn floor). Baselines (for benchmarks/differential testing only — see [baselines/README.md](baselines/README.md)): Rust `cargo build --release --manifest-path rust\Cargo.toml`, Go `go build` in `go\`, Python shims need no build.
 
 ## Layout
 
