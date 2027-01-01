@@ -175,6 +175,106 @@ fn join_bs(dir: str, name: str) -> str {
     }
 }
 
+fn low_byte_b(x: u8) -> u8 {
+    if x >= 65u8 && x <= 90u8 { x + 32u8 } else { x }
+}
+
+fn is_git_name_b(name: str) -> bool {
+    let b: [u8] = name
+    b.len() == 4u64 && b[0u64] == 46u8 && low_byte_b(b[1u64]) == 103u8 && low_byte_b(b[2u64]) == 105u8 && low_byte_b(b[3u64]) == 116u8
+}
+
+fn name_ends_ci(name: str, lit_low: str) -> bool {
+    let nb: [u8] = name
+    let sb: [u8] = lit_low
+    if nb.len() < sb.len() { return false }
+    let off: u64 = nb.len() - sb.len()
+    let k: u64 = 0u64
+    while k < sb.len() {
+        if low_byte_b(nb[off + k]) != sb[k] { return false }
+        k += 1u64
+    }
+    true
+}
+
+fn walk_suffix_into(dir: str, rel_prefix: str, out_prefix: str, lit_low: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    match (try std.sys.Fs.list(dir)) {
+        .Ok(entries) => {
+            for e in entries {
+                if e.kind is std.sys.FileKind.Dir {
+                    if !is_git_name_b(e.name.clone()) {
+                        let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                        walk_suffix_into(join_bs(dir.clone(), e.name.clone()), rel, out_prefix.clone(), lit_low.clone(), mut out)
+                    }
+                } else if e.kind is std.sys.FileKind.File {
+                    if name_ends_ci(e.name.clone(), lit_low.clone()) {
+                        let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                        if out_prefix.len() == 0u64 {
+                            out.push(rel)
+                        } else {
+                            out.push("${out_prefix}${rel}")
+                        }
+                    }
+                } else if e.kind is std.sys.FileKind.Symlink {
+                    if name_ends_ci(e.name.clone(), lit_low.clone()) {
+                        let full: str = join_bs(dir.clone(), e.name.clone())
+                        let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                        match (try resolve_effective(full)) {
+                            .Ok(r) => match (try std.sys.Fs.stat(r)) {
+                                .Ok(st2) => {
+                                    if st2.kind is std.sys.FileKind.File {
+                                        if out_prefix.len() == 0u64 {
+                                            out.push(rel)
+                                        } else {
+                                            out.push("${out_prefix}${rel}")
+                                        }
+                                    }
+                                },
+                                .Err(_) => (),
+                            },
+                            .Err(_) => (),
+                        }
+                    }
+                }
+            }
+        },
+        .Err(_) => (),
+    }
+}
+
+fn walk_rels_into(dir: str, rel_prefix: str, mut rels: Vec<str>) needs { std.sys.Fs } {
+    match (try std.sys.Fs.list(dir)) {
+        .Ok(entries) => {
+            for e in entries {
+                if e.kind is std.sys.FileKind.Dir {
+                    if !is_git_name_b(e.name.clone()) {
+                        let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                        walk_rels_into(join_bs(dir.clone(), e.name.clone()), rel, mut rels)
+                    }
+                } else if e.kind is std.sys.FileKind.File {
+                    let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                    rels.push(rel)
+                } else if e.kind is std.sys.FileKind.Symlink {
+                    let full: str = join_bs(dir.clone(), e.name.clone())
+                    match (try resolve_effective(full)) {
+                        .Ok(r) => match (try std.sys.Fs.stat(r)) {
+                            .Ok(st2) => {
+                                if st2.kind is std.sys.FileKind.File {
+                                    let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${e.name}" } else { e.name.clone() }
+                                    rels.push(rel)
+                                }
+                            },
+                            .Err(_) => (),
+                        },
+                        .Err(_) => (),
+                    }
+                }
+            }
+        },
+        .Err(_) => (),
+    }
+}
+
 fn walk_into(dir: str, rel_prefix: str, mut fulls: Vec<str>, mut rels: Vec<str>) needs { std.sys.Fs } {
     match (try std.sys.Fs.list(dir)) {
         .Ok(entries) => {
@@ -184,7 +284,7 @@ fn walk_into(dir: str, rel_prefix: str, mut fulls: Vec<str>, mut rels: Vec<str>)
                 let full: str = join_bs(dir, name.clone())
                 let rel: str = if rel_prefix.len() > 0u64 { "${rel_prefix}/${name}" } else { name.clone() }
                 if e.kind is std.sys.FileKind.Dir {
-                    if ascii_lower(name) != ".git" {
+                    if !is_git_name_b(name.clone()) {
                         walk_into(full.clone(), rel.clone(), mut fulls, mut rels)
                     }
                 } else if e.kind is std.sys.FileKind.File {
@@ -213,7 +313,7 @@ fn walk_into(dir: str, rel_prefix: str, mut fulls: Vec<str>, mut rels: Vec<str>)
 fn walk_files(base: str) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
     let fulls: Vec<str> = Vec.new()
     let rels: Vec<str> = Vec.new()
-    if ascii_lower(base_name(base)) == ".git" {
+    if is_git_name_b(base_name(base)) {
         return (fulls, rels)
     }
     walk_into(base.clone(), "".clone(), mut fulls, mut rels)
@@ -283,7 +383,7 @@ fn expand_grep_paths(paths: Vec<str>, glob_pat: str) -> Vec<str> needs { std.sys
     for p0 in paths {
         let p: str = p0.clone()
         if is_dir_b(p.clone()) {
-            if ascii_lower(base_name(p.clone())) == ".git" {
+            if is_git_name_b(base_name(p.clone())) {
                 continue
             }
             let (fulls0, rels0): (Vec<str>, Vec<str>) = walk_files(p.clone())
@@ -442,20 +542,26 @@ fn core_glob(patterns: Vec<str>, root: str) -> Vec<str> needs { std.sys.Fs } {
                 }
             }
         }
-        let slow2: Vec<str> = if suffix_fast { Vec.new() } else { lower_strs(rest) }
-        let (fulls2, rels2): (Vec<str>, Vec<str>) = walk_files(base2.clone())
-        for idx7 in 0..rels2.len() {
-            let matched7: bool = false
-            if suffix_fast {
-                let low7: str = ascii_lower(base_name(rels2[idx7].clone()))
-                matched7 = low7.ends_with(suffix_lit.clone())
-            } else {
-                let tsegs2: Vec<str> = lower_strs(rels2[idx7].clone().split("/"))
-                matched7 = glob_segs_rec(slow2.clone(), 0u64, tsegs2, 0u64)
+        if suffix_fast {
+            if !is_git_name_b(base_name(base2.clone())) {
+                walk_suffix_into(base2.clone(), "".clone(), prefix_out.clone(), suffix_lit.clone(), mut results)
             }
-            if matched7 {
-                let rr: str = rels2[idx7].clone()
-                results.push("${prefix_out}${rr}")
+        } else {
+            let slow2: Vec<str> = lower_strs(rest)
+            let rels2: Vec<str> = Vec.new()
+            if !is_git_name_b(base_name(base2.clone())) {
+                walk_rels_into(base2.clone(), "".clone(), mut rels2)
+            }
+            for idx7 in 0..rels2.len() {
+                let tsegs2: Vec<str> = lower_strs(rels2[idx7].clone().split("/"))
+                if glob_segs_rec(slow2.clone(), 0u64, tsegs2, 0u64) {
+                    let rr: str = rels2[idx7].clone()
+                    if prefix_out.len() == 0u64 {
+                        results.push(rr)
+                    } else {
+                        results.push("${prefix_out}${rr}")
+                    }
+                }
             }
         }
     }
@@ -744,13 +850,13 @@ fn h_glob(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops
     if results.len() == 0u64 {
         return 1u8
     }
-    let out: str = ""
-    for r0 in results {
-        let r: str = r0.clone()
-        out.push(r)
-        out.push("\n")
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    for r in results {
+        let rb: [u8] = r
+        buf.push_bytes(rb)
+        buf.push_byte(10u8)
     }
-    out_str(out)
+    let _w = try std.sys.Stdio.write_out(buf.view_of())
     0u8
 }
 
