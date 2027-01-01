@@ -230,7 +230,7 @@ Run that instead of guessing flags.
   non-ASCII payloads (or call the exe via Python `subprocess`).
 
 Full contract: [SPEC.md](SPEC.md). Design rationale and rejected alternatives:
-[FORGERS-DESIGN.md](FORGERS-DESIGN.md).
+[docs/BLOOD-FORGE-DESIGN.md](docs/BLOOD-FORGE-DESIGN.md) (current; [FORGERS-DESIGN.md](FORGERS-DESIGN.md) is superseded history).
 
 ## Re-run the benchmarks
 

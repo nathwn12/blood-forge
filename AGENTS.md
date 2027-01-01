@@ -1,7 +1,8 @@
 # AGENTS.md — builder law for this repo
 
-Contract first: [SPEC.md](SPEC.md) is normative. [FORGERS-DESIGN.md](FORGERS-DESIGN.md)
-plans; where they disagree, SPEC.md wins and the design file is a bug to fix.
+Contract first: [SPEC.md](SPEC.md) is normative. [docs/BLOOD-FORGE-DESIGN.md](docs/BLOOD-FORGE-DESIGN.md)
+is the current design; [FORGERS-DESIGN.md](FORGERS-DESIGN.md) is superseded history.
+Where design and SPEC disagree, SPEC.md wins and the design file is a bug to fix.
 Agent usage, selection, and self-install live in [SKILL.md](SKILL.md);
 measured per-op winners live in [BENCHMARKS.md](BENCHMARKS.md).
 

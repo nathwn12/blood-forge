@@ -83,7 +83,8 @@ Runs the four per-home suites against the single shared CASES list and writes [p
 
 ## Bench
 
-    python evals/bench_all.py                                   # full truthful bench + per-home regen (repo root)
+    python evals/bench/run_honest_bench.py --reps 15            # canonical honest bench; writes BENCHMARKS.md/.json/.csv (repo root)
+    python evals/bench_all.py                                   # legacy per-home bench + bench/results.json
     python evals/bench/run_bench.py --render-only               # regenerate bench/summary.md from existing bench/results.json
     python bench_evals.py                                       # legacy shared-fixture bench (median ms)
     python bench_evals.py --quick                               # 3 rounds, no large (200k-line) cases
@@ -91,7 +92,7 @@ Runs the four per-home suites against the single shared CASES list and writes [p
 
 **`--quick` semantics (bench):** `bench_all.py --quick` cuts to 3 rounds with the small corpus/hash/huge workloads everywhere (the full run described in results.json used the default 5 rounds and `quick=false`); the legacy `bench_evals.py --quick` likewise cuts rounds and drops large cases. `--render-only` runs no timing at all: it re-renders `bench/summary.md` from the checked-in `bench/results.json` (byte-identical when nothing changed).
 
-Results locations: raw JSON in `bench/results.json`; generated Markdown tables (main table, cold spawn, honest losses) in `bench/summary.md` — medians are copied from the JSON mechanically by the renderer, never hand-typed into docs; per-home JSONs in `evals/<home>/bench-<home>.json`. Tracked records: [../BENCHMARKS.md](../BENCHMARKS.md), [../benchmarks.json](../benchmarks.json) and [../docs/BLOOD-BENCH.md](../docs/BLOOD-BENCH.md); regenerate with `python evals/bench_all.py` (canonical timing runs are maintainer-only - see `docs/BLOOD-BENCH.md`).
+Results locations: raw JSON in `bench/results.json`; generated Markdown tables (main table, cold spawn, honest losses) in `bench/summary.md` — medians are copied from the JSON mechanically by the renderer, never hand-typed into docs; per-home JSONs in `evals/<home>/bench-<home>.json`. Tracked records: [../BENCHMARKS.md](../BENCHMARKS.md), [../benchmarks.json](../benchmarks.json) and [../docs/BLOOD-BENCH.md](../docs/BLOOD-BENCH.md); regenerate with `python evals/bench/run_honest_bench.py --reps 15` (canonical timing runs are maintainer-only - see `docs/BLOOD-BENCH.md`).
 
 Protocol: fixtures are **warm-read before timing** — read and discarded — because on this host a freshly written file costs ~170 ms per 1.9 MB on first read (OS filter scan), identical for every engine. Without warming you would measure the filter, not the wrappers. Workloads run strictly sequentially (one contender at a time) so no bench fights another for CPU; mutating cases get a fresh copy per round, untimed. External baselines (PowerShell cmdlets, Python stdlib snippets) run the same fixtures under the same protocol, and cold spawn is measured separately, never mixed into workload medians.
 
@@ -123,7 +124,8 @@ Per-engine expectations that are *not* xfails (SPEC-documented limits): pattern 
 | run_differential.py | Seeded differential replay + --parity matrix generation |
 | run_adversarial.py | Damaged corpus, guards, links, concurrency |
 | parity-matrix.md | Generated engine × ability counts (do not hand-edit) |
-| bench_all.py | Full truthful bench entry point (one reproduce command) |
+| bench/run_honest_bench.py | Canonical honest bench entry point (writes BENCHMARKS.md/.json/.csv) |
+| bench_all.py | Legacy per-home bench entry point (bench/results.json + per-home JSONs) |
 | bench/run_bench.py | Bench core + summary.md renderer (--render-only) |
 | bench/results.json / bench/summary.md | Generated bench results (do not hand-edit summary) |
 | bench_evals.py | Legacy shared-fixture median-ms bench |

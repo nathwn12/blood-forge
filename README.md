@@ -86,7 +86,7 @@ _Median ms per invocation; bold = winner (Blood on all 8 in the committed run). 
 ```powershell
 pwsh -NoProfile -File scripts\build-blood.ps1            # product: blood\dist\blood-forge*.exe + blood-forge-install.exe (--release --opt 3 --lto thin)
 python evals\blood\run_blood_evals.py                    # SPEC suite vs Blood: 197 pass / 0 fail / 6 skip
-python evals\bench\run_honest_bench.py                   # head-to-head vs baselines (regenerates BENCHMARKS.*)
+python evals\bench\run_honest_bench.py --reps 15        # head-to-head vs baselines (regenerates BENCHMARKS.*)
 ```
 
 Canonical bench binaries use the patched toolchain (`toolchain/build-toolchain.ps1` + `scripts/build-blood-dev.ps1`); `scripts/build-blood.ps1` remains the released-0.0.30 build (same forge source, slower dynamic-CRT spawn floor). Baselines (for benchmarks/differential testing only — see [baselines/README.md](baselines/README.md)): Rust `cargo build --release --manifest-path rust\Cargo.toml`, Go `go build` in `go\`, Python shims need no build.

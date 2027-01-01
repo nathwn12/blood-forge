@@ -1,6 +1,6 @@
 {
  "generated_by": "evals/bench/run_honest_bench.py",
- "reproduce": "python evals/bench/run_honest_bench.py",
+ "reproduce": "python evals/bench/run_honest_bench.py --reps 15",
  "date": "2027-01-01T14:13:48+00:00",
  "errors_zero": true,
  "output_parity_all_same": true,
