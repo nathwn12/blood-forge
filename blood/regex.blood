@@ -1375,6 +1375,127 @@ fn apply_regex_dig(lit: Vec<u8>, rlit: str, text: str, spec: (u8, i64)) -> (str,
     }
 }
 
+
+struct LitTpl {
+    lit: Vec<u8>,
+    gstart: Vec<u64>,
+    gend: Vec<u64>,
+}
+
+fn rx_literal_template(rx: Regex) -> Option<LitTpl> {
+    let prog: Vec<RInstr> = rx.prog.clone()
+    let n: u64 = prog.len()
+    if n < 2u64 { return .None }
+    match prog[n - 1u64] {
+        RInstr.Match => (),
+        _ => return .None,
+    }
+    let big: u64 = 18446744073709551615u64
+    let lit: Vec<u8> = Vec.new()
+    let gstart: Vec<u64> = Vec.new()
+    let gend: Vec<u64> = Vec.new()
+    for _g in 0..rx.ngroups + 1u64 {
+        gstart.push(big)
+        gend.push(big)
+    }
+    gstart[0u64] = 0u64
+    let stack: Vec<u64> = Vec.new()
+    let litpos: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n - 1u64 {
+        let ins: RInstr = prog[i]
+        match ins {
+            RInstr.Ch { cp: c, fold: f } => {
+                if f || c >= 128u32 { return .None }
+                lit.push(c.to_u8())
+                litpos += 1u64
+            },
+            RInstr.Save { slot: s } => {
+                if s < 2u64 { return .None }
+                let g: u64 = s / 2u64
+                if g > rx.ngroups { return .None }
+                if s % 2u64 == 0u64 {
+                    if gstart[g] != big { return .None }
+                    gstart[g] = litpos
+                    stack.push(g)
+                } else {
+                    if stack.len() == 0u64 { return .None }
+                    let top_i: u64 = stack.len() - 1u64
+                    if stack[top_i] != g { return .None }
+                    match (try stack.pop()) {
+                        .Ok(_) => (),
+                        .Err(_) => return .None,
+                    }
+                    gend[g] = litpos
+                }
+            },
+            _ => return .None,
+        }
+        i += 1u64
+    }
+    if stack.len() > 0u64 { return .None }
+    if lit.len() == 0u64 { return .None }
+    let k: u64 = 1u64
+    while k <= rx.ngroups {
+        if gend[k] == big { return .None }
+        k += 1u64
+    }
+    gend[0u64] = lit.len()
+    .Some(LitTpl { lit: lit, gstart: gstart, gend: gend })
+}
+
+fn apply_regex_lit_tpl(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>, text: str, spec: (u8, i64)) -> (str, u64) fails { Oops } {
+    let hay: [u8] = text
+    let n: u64 = hay.len()
+    let needle: [u8] = tpl.lit
+    let plen: u64 = needle.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.grow(n)
+    let copy_from: u64 = 0u64
+    let pos: u64 = 0u64
+    let found: u64 = 0u64
+    loop {
+        if pos > n { break }
+        let at: u64 = std.bytes.find(hay, pos, n, needle)
+        if at > n || at + plen > n { break }
+        out.push_bytes(hay[copy_from..at])
+        let me: u64 = at + plen
+        for ti in 0..plan.kinds.len() {
+            let kind: u8 = plan.kinds[ti]
+            if kind == 1u8 {
+                let g: u64 = plan.groups[ti]
+                if g <= tpl.gstart.len() - 1u64 {
+                    let gs: u64 = at + tpl.gstart[g]
+                    let ge: u64 = at + tpl.gend[g]
+                    out.push_bytes(hay[gs..ge])
+                }
+            } else if kind == 2u8 {
+                let g2: u64 = name_groups[ti]
+                if g2 >= 1u64 && g2 <= tpl.gstart.len() - 1u64 {
+                    let gs2: u64 = at + tpl.gstart[g2]
+                    let ge2: u64 = at + tpl.gend[g2]
+                    out.push_bytes(hay[gs2..ge2])
+                }
+            } else {
+                let lb: [u8] = plan.lits[ti]
+                out.push_bytes(lb)
+            }
+        }
+        found += 1u64
+        copy_from = me
+        pos = me
+    }
+    out.push_bytes(hay[copy_from..n])
+    if !count_ok(found, spec.0, spec.1) {
+        let want_full: str = if spec.0 == 0u8 { "any" } else if spec.0 == 2u8 { ">=" } else { "" }
+        let want2: str = if spec.0 == 0u8 { want_full } else if spec.0 == 2u8 { "${want_full}${spec.1}" } else { "${spec.1}" }
+        fail Oops { msg: "count guard failed (expected ${want2}, found ${found})" }
+    }
+    match (try out.into_str()) {
+        .Ok(t) => (t, found),
+        .Err(_) => fail Oops { msg: "regex: result is not valid utf-8" },
+    }
+}
 fn apply_regex_text(text: str, pattern: str, repl: str, spec: (u8, i64)) -> (str, u64) fails { Oops } {
     if pattern.len() == 0u64 {
         fail Oops { msg: "regex: pattern must not be empty" }
@@ -1386,6 +1507,25 @@ fn apply_regex_text(text: str, pattern: str, repl: str, spec: (u8, i64)) -> (str
             .Some(lit) => return apply_regex_dig(lit, plan.lits[0u64], text, spec)?,
             .None => (),
         }
+    }
+    match rx_literal_template(rx) {
+        .Some(tpl) => {
+            let ng_tpl: Vec<u64> = Vec.new()
+            for ti0 in 0..plan.kinds.len() {
+                if plan.kinds[ti0] == 2u8 {
+                    let nm0: str = plan.names[ti0].clone()
+                    let g0: u64 = 0u64
+                    for ni0 in 1..rx.names.len() {
+                        if rx.names[ni0] == nm0 { g0 = ni0 }
+                    }
+                    ng_tpl.push(g0)
+                } else {
+                    ng_tpl.push(0u64)
+                }
+            }
+            return apply_regex_lit_tpl(tpl, plan, ng_tpl, text, spec)?
+        },
+        .None => (),
     }
     let litcps: Vec<Vec<u32>> = Vec.new()
     for ti0 in 0..plan.kinds.len() {

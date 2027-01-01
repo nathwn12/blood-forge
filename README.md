@@ -45,14 +45,14 @@ Two surfaces, one engine: `blood-forge.exe <command> ...` for everything, or the
 
 ## Benchmarks
 
-Measured 2027-01-01, honest CLI-spawn bench (`python evals/bench/run_honest_bench.py`, 9 reps, parity checked, errors 0). Blood beats Python on 8/8 ops and Go on 6/8, wins `regex_search`, trails Rust on 7/8 — `regex_replace` and `write_large` are the known gaps. Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
+Measured 2027-01-01, honest CLI-spawn bench (`python evals/bench/run_honest_bench.py --reps 15`, parity checked, errors 0). Blood beats Python 8/8, wins `write_large` against every engine, and trails Rust mainly on the startup-dominated small ops (~2 ms process-spawn floor). The regex medians are load-sensitive in the bench sandbox — see the variance note in [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md). Full table and scorecard: [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md); raw data: [benchmarks.json](benchmarks.json).
 
 | Op | Rust | Go | **Blood** | Python |
 |---|---:|---:|---:|---:|
-| read_small | 9.85 | 13.94 | **13.07** | 41.69 |
-| write_large | 35.27 | 41.22 | **73.00** | 75.89 |
-| regex_search | 174.84 | 231.22 | **162.26** | 218.88 |
-| glob_tree | 12.51 | 21.18 | **16.65** | 73.45 |
+| read_small | 7.85 | 11.35 | **10.03** | 32.70 |
+| write_large | 27.75 | 30.89 | **27.44** | 69.85 |
+| regex_search | 97.77 | 111.03 | **111.37** | 129.95 |
+| glob_tree | 9.62 | 14.76 | **11.61** | 52.34 |
 
 _Median ms per invocation; bold = the product column, not the winner. See BLOOD-BENCH.md for all 8 ops._
 

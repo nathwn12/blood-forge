@@ -265,6 +265,10 @@ fn dominant_crlf(text: str) -> bool {
 }
 
 fn to_file_nl(frag: str, crlf: bool) -> str {
+    if !crlf {
+        let fb: [u8] = frag
+        if std.bytes.find_byte(fb, 0u64, fb.len(), 13u8) >= fb.len() { return frag.clone() }
+    }
     let f1: str = frag.replace("\r\n", "\n")
     let f2: str = f1.replace("\r", "\n")
     if crlf { f2.replace("\n", "\r\n") } else { f2 }
@@ -875,6 +879,8 @@ struct Op {
     has_pattern: bool = false,
     patterns: Vec<str> = [],
     root: str = "",
+    cached_text: str = "",
+    has_cached_text: bool = false,
 }
 
 fn jpresent(v: std.json.Value, key: str) -> bool {
