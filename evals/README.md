@@ -70,7 +70,7 @@ Tracked records: [parity-matrix.md](parity-matrix.md), `evals/manifest.json`, [.
 Case groups (per engine):
 
 - **damaged** — truncated UTF-16, UTF-8/UTF-16 BOM-only, NUL at 8191/8192/8193, Latin-1 and invalid-UTF-8 mixes, early-NUL binary, unclosed/trailing-comma JSON and JSONC, array-root JSON, malformed TOML/env, env newline value, no-trailing-newline diff shapes, UTF-16 BOM round-trip. Each case passes with correct bytes or refuses cleanly; every refusal asserts sha256 before == after.
-- **guards** — count exact/`>=` mismatch rc2, hash mismatch rc2, hash-prefix-ok control, binary grep skip, rename onto existing rc2 (both files untouched), batch atomicity (mixed valid+invalid batch writes nothing on either side), batch paths verbatim (SPEC defines no batch confinement — see ../README.md "Batch paths").
+- **guards** — count exact/`>=` mismatch rc2, hash mismatch rc2, hash-prefix-ok control, binary grep skip, rename onto existing rc2 (both files untouched), batch atomicity (mixed valid+invalid batch writes nothing on either side), batch paths verbatim (SPEC defines no batch confinement - see ../README.md batch command notes).
 - **links** — symlink target edited with link preserved, backup beside target (not beside link), dangling symlink refused, hardlink in-place write (nlink and inode preserved).
 - **concurrency** — parallel disjoint edits all land with exact bytes; same-file disjoint pair serializes (both rc0, both applied); stale `--hash` after a landed edit fails rc2 with the landed bytes unchanged.
 

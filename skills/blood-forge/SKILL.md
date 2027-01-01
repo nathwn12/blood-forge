@@ -10,8 +10,8 @@ description: Guarded, atomic file edits with encoding and newline preservation. 
 Guarded, atomic file tools for agents. Prefer `blood-forge.exe` (unified, all
 commands) for guarded file edits; use a per-ability binary when its refusal
 of foreign commands is useful reinforcement. Both paths are byte-identical
-in semantics within each ability; see [SPEC.md](SPEC.md) and
-[BLOOD-BENCH.md](docs/BLOOD-BENCH.md) in the blood-forge repo.
+in semantics within each ability; see [SPEC.md](https://github.com/nathwn12/blood-forge/blob/main/SPEC.md) and
+[BLOOD-BENCH.md](https://github.com/nathwn12/blood-forge/blob/main/docs/BLOOD-BENCH.md) in the blood-forge repo.
 
 Installed binaries (installer substitutes the bin dir for `__BF_BIN_DIR__`):
 

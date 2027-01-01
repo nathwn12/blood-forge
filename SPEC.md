@@ -3,7 +3,9 @@
 Four abilities: per-ability tools `read`, `write`, `regex`, `glob` as
 Blood `blood-forge-{read,write,regex,glob}.exe`, plus the unified Blood
 `blood-forge.exe` (all commands, no ability gate; added 2027-01-01, see
-docs/BLOOD-FORGE-DESIGN.md) — `scripts/build-blood.ps1` builds all five.
+docs/BLOOD-FORGE-DESIGN.md) - `scripts/build-blood.ps1` builds all six
+(the five tools plus `blood-forge-install.exe`, the 0.2.1 harness installer;
+the installer is a setup CLI and adds no commands or abilities to this contract).
 Rust `editrs-{read,write,regex,glob}.exe`, Go `edit-{read,write,regex,glob}.exe`
 and Python `edit-{read,write,regex,glob}.py` shims over `forgers_pkg` are
 benchmark baselines implementing the same contract (baselines/README.md).
