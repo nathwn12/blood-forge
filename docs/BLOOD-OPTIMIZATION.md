@@ -140,3 +140,56 @@ A post-round-2 honest-bench run flipped the median to Go (Blood 102.63 / Go 60.8
 Fix (landed): reserve slack in both byte applies — `out.grow(n + n / 16u64 + 4096u64)` in `apply_regex_lit_tpl_bytes` and `apply_regex_dig` (`blood/regex.blood`). Reservation is lazy (grow probe ~0.02 ms); output bytes, count-guard failures, and refusal messages are unchanged. Post-fix evidence: local interleaved A/B (21 reps, fresh copies, same dir) Blood median 45.06 / Go 51.35 (mins 38.98 / 46.08); honest bench run 1 Blood 41.74 vs Go 44.95; run 2 Blood 84.03 vs Go 89.13 (both in a load wave). Blood now beats Go on regex_replace median+min in every post-fix run; absolute medians still wave with host load, so the stable claim is the ordering, not a fixed ms value. Evals stayed **197 pass / 0 fail / 6 skip**; bench parity stayed byte-identical on all ops in every run.
 
 Not pursued: streaming the replacement to the temp file instead of building the output buffer (would save the ~4 ms copy but must replicate `write_atomic_bytes` stat/symlink/hardlink/backup/durable-rename semantics exactly — parity risk disproportionate to the remaining margin), and std `Fs.read` internals (upstream).
+
+## Round 4 - PE import-table attack: static-CRT toolchain patch + ws2_32 delay-load + serve DCE (2027-01-01)
+
+Goal: beat Rust on all 8 ops by eliminating Blood's per-spawn loader/CRT/import overhead (round 3 ended 3W/5L vs Rust; losses were the five startup-bound ops by 1.2-2.5 ms). Hypothesis from the coordinator: Blood statically imports dbghelp.dll + ws2_32.dll + vcruntime140.dll, costing ~1-2 ms/spawn. Verdict: **half right**. dbghelp is NOT a static import in Blood (crash runtime LoadLibrarys it dynamically; dev `crash_trace_tests` asserts no `-ldbghelp`). Blood statically imports WS2_32 (4 ordinal symbols: closesocket/ioctlsocket/setsockopt/WSAGetLastError - no WSAStartup; retained via std net/poll code) and VCRUNTIME140 (__C_specific_handler, __current_exception(_context), memcmp/memcpy/memmove/memset). Rust imports neither (kernel32/ntdll/bcryptprimitives + UCRT facades). The floor mover was static CRT, not delay-load alone.
+
+### Quantification (C probes, clang MSVC target, interleaved python spawn timing)
+
+Probes differing by one import (call kept live via a magic-arg branch), 201 reps, medians (quiet-ish host):
+
+| Probe | Median | Delta vs plain MD |
+|---|---:|---:|
+| plain /MD (UCRT facades + vcruntime) | 9.67 | - |
+| + static ws2_32.dll | 10.57 | +0.90 ms |
+| + static dbghelp.dll | 12.61 | +2.94 ms |
+| + both static | 12.66 | +2.99 ms |
+| both delay-loaded (/DELAYLOAD + delayimp.lib) | 9.83 | ~0 |
+| plain /MT (static CRT, kernel32 only) | 9.07 | -0.60 ms |
+| vcruntime140 delay-load only | ~neutral (12.05 vs 11.59 in an inflated run) | memcpy-class symbols fire during CRT init |
+
+Blood tool sizes at round-4 start (MD): glob 323,072 / read 359,424 / regex 1,101,824 / write 1,447,424 / forge 1,495,040 bytes - write/forge bloated by the unreachable serve subtree (below).
+
+### Experiment 1: ws2_32 (and vcruntime140) delay-load via package.blood
+
+Upstream dev (and released 0.0.30 - verified) admits `-Wl,/DELAYLOAD:<dll>` in `ffi.windows.ld_flags` (links delayimp.lib automatically). Staged builds of read/glob with `["-Wl,/DELAYLOAD:ws2_32.dll"]` (variant `ws`) and `+ vcruntime140.dll` (variant `wsvc`): PE gained a real delay-import directory (Ldr top-level module check via EnumProcessModulesEx on a stdin-blocked write process: MD loads ws2_32+rpcrt4 among 10 modules; delay variant loads 8, neither ws2_32 nor rpcrt4). **But spawn did not move**: 201-rep interleaved `--help` cur 10.54/10.77 vs ws 10.56/10.84 vs wsvc 10.81/11.23 (rust 9.30/9.39). The C-probe ws2 cost (+0.9 ms) does not transfer to Blood binaries (~+0.1-0.2 ms realized). Kept the ws2_32 delay-load in `blood/package.blood` (principled, harmless, works on both toolchains); vcruntime140 delay-load rejected (neutral-to-negative measured, CRT init calls into it early in MD mode).
+
+### Experiment 2: static-CRT toolchain patch (adopted)
+
+Dev `compiler/drive_core/link_policy.blood` forces `-fms-runtime-lib=dll` + `/NODEFAULTLIB:libcmt` and links `-lmsvcrt -lucrt -lvcruntime`. Patch (shipped as `toolchain/patches/0001-static-crt-link-policy.patch`): `-fms-runtime-lib=static`, drop NODEFAULTLIB, system libs become kernel32/synchronization/bcrypt/ws2_32/libcmt/legacy_stdio_definitions. Rebuilt compiler (`blood-dev-mt.exe`, fingerprint `blood 0.0.30 (#85370822, store vintage #2e62482c)` at upstream `39173b2f`) + fresh std-store (fingerprint-bound; rebuild required), forge rebuilt with staged `PoolTasks`->`Tasks.Live` rename.
+
+Resulting MT binaries import only KERNEL32 + api-ms-win-core-synch (+ bcrypt where used); WS2_32 sits in the delay-import directory; no VCRUNTIME140/UCRT facades. Sizes grow (glob 472,576 / read 507,904 / regex 1,257,984 / write 1,602,560 pre-stub) but interleaved `--help` (151 reps, two runs) MT beats MD by glob 0.63-0.89 ms, read 1.19-1.65 ms, write 0.31-0.64 ms; MT read `--help` reaches parity-or-better vs Rust in the final 151-rep run (11.95 vs 12.09). A later 151-rep A/B (loaded host) confirmed MT < MD on every tool (read -1.55, write -1.56, glob -0.95) - per-tool MD was also built with the same forge changes and lost everywhere, so no mixed-toolchain ship.
+
+Reproducibility: `toolchain/build-toolchain.ps1` (clone pinned commit -> apply patches -> seed-build compiler -> fresh std-store -> `bin\blood.exe` shim) + `scripts/build-blood-dev.ps1` (stage + rename + build + smoke). Committed forge source still builds with released 0.0.30 (verified MD builds with the round-4 forge changes).
+
+### Experiment 3: serve-subtree DCE (adopted, forge source)
+
+`do_serve` (write.blood) is unreachable on every binary: `tool_gate` refuses `serve` (in no `tool_cmds` list; verified for per-tool and forge binaries - refusal wording/rc = gate's, unchanged). Its body is stubbed to `2u8` with a comment; LTO then drops the reader/worker-loop subtree. Write binary: MD 1,447,424 -> 1,161,728; MT 1,602,560 -> 1,314,816 (-288 KB both). Glob size unchanged (serve already DCE'd there). Evals 197/0 and smoke serve-refused rc=2 preserved.
+
+### Ablations of the MT residual floor (measured, not taken)
+
+- Bare MT program (`pub fn main() -> u8 { 0u8 }`, 195 KB) interleaved vs Rust glob `--help`: still +~0.55 ms (inflated run: bare 13.70 vs rust 13.15; mt_glob 13.87, so app help path ≈ +0.17 ms). Residual is scrt static-CRT startup (onexit-table init, narrow env/argv config, _initterm over XIA/XCA) + Blood entry wrapper (SetErrorMode/SetThreadStackGuarantee/3x_setmode) + `__blood_rt_init` global ctor (getenv check + stack guarantee + SetUnhandledExceptionFilter) + exit teardown, spread thin - no single ≥0.3 ms item found.
+- `BLOOD_BACKTRACE=0` on mt_glob: -0.16 ms (13.71 vs 13.87). Not taken: disables crash filter/backtraces (semantics).
+- Manifest strip (zeroed .rsrc resource directory on a copy of mt_glob): -0.15 ms, within noise. Not taken: embedded manifest carries UTF-8 ACP + long-path semantics Blood relies on.
+- TLS: Blood/MT binaries have a .tls directory with an (empty-looking) callback array; Rust has 2 real TLS callbacks. No TLS-callback cost asymmetry to exploit. No Guard CF in either (DllCharacteristics = NX only both).
+- Custom minimal entry (skip scrt narrow-env/argv init; std already reads argv via GetCommandLineW): estimated <0.1 ms (env copy is small); deferred due to TLS/onexit/security-cookie regression risk vs the remaining gap.
+- write_small forge path clock probes (staged `err_line` timestamps in h_write): lock_open+lock_range+key ≈ 0.16 ms median; existence probes (exists/lstat/read_link) + file_nl_of + check_json_path ≈ 0.17 ms; write_atomic segment (stat + temp+rename) similar order. Collapsing probes to one stat + skipping write_atomic re-stat is a ~0.1-0.3 ms remaining shave - identified, not yet taken (parity-risk disproportionate this round; listed in BLOOD-BENCH.md remaining gaps).
+
+### Bench outcome (3 runs, honest harness, 15 reps; committed = run 3)
+
+Run 3 (errors 0, parity all True): Blood wins startup_help (11.76 vs Rust 12.02), write_large (31.29 vs 34.35), regex_search (94.10 vs 150.00), regex_replace (53.58 vs 162.16), glob_tree (14.70 vs 15.09); loses read_small (14.10 vs 13.26), read_large (13.97 vs 12.56), write_small (15.97 vs 14.27). Vs Go/Python: 8/8 every run. Across runs 1-3 the borderline ops flip with host load (run 1: help/read_large losses; run 2: help/read_large wins, glob loss; run 3: glob win) - MT puts Blood at parity-or-better on help/read/glob modulo load noise, still behind on write_small in every run. Absolute medians in all round-4 runs are inflated ~1.4x by host load (Rust startup_help 12.0-14.0 vs quiet round-3 8.63); compare within-run orderings.
+
+Evals: **197 pass / 0 fail / 6 skip** on the final MT set (also smoke per-tool ok via build-blood-dev). Bench provenance fixed this round: harness `BLOOD_EXE` env override records the patched fingerprint (#85370822) - runs 1-2 initially mis-recorded the installed release fingerprint; run 3 (committed) used the override.
+
+Remaining gap to 8/8 vs Rust: write_small (~1.7 ms: spawn residual + lock/stat/atomic op overhead) and load-noise parity on read_small/read_large/glob. Next levers in order: (1) write_small stat-collapse fast path, (2) custom minimal CRT entry in the toolchain patch, (3) upstream adopting static-CRT linking (then delete toolchain/).

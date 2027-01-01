@@ -59,6 +59,9 @@ def probe(cmd):
 
 
 def blood_exe():
+    env = os.environ.get("BLOOD_EXE")
+    if env:
+        return env
     cand = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Blood" / "bin" / "blood.exe"
     if cand.is_file():
         return str(cand)

@@ -1,4 +1,10 @@
 Package {
     name: "bloodforge"
     version: "0.2.0"
+    ffi: Ffi {
+        symbols: []
+        windows: Link {
+            ld_flags: ["-Wl,/DELAYLOAD:ws2_32.dll"]
+        }
+    }
 }

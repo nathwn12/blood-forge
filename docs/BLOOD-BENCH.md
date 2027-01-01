@@ -1,59 +1,60 @@
-# blood-forge benchmarks — Blood product vs Rust/Go/Python baselines
+# blood-forge benchmarks - Blood product vs Rust/Go/Python baselines
 
 Single source of truth: `python evals/bench/run_honest_bench.py` (regenerates `BENCHMARKS.md` / `benchmarks.json` / `benchmarks.csv` with per-binary SHA-256 pins). This file is the human summary of the latest run; never hand-edit the generated numbers.
 
-Latest run: 2027-01-01T12:13:52+00:00, host NECESSE (Windows 11, Ryzen 7 5800X), 15 timed reps + 2 warmups per op per engine, CLI process-spawn level, rep-major interleaving, warm-read fixtures, fresh copies for mutating ops, output parity checked per op. Errors: 0. Parity: identical on all 7 parity-checked ops (startup_help has no output digest). Toolchain: `blood 0.0.30 (#29ac5249, store vintage #0a10e4f8)` (see round 3 in [BLOOD-OPTIMIZATION.md](BLOOD-OPTIMIZATION.md): upstream-dev-built binaries measured equal within host noise and were not adopted).
+Latest run: 2027-01-01T12:37:26+00:00, host NECESSE (Windows 11, Ryzen 7 5800X), 15 timed reps + 2 warmups per op per engine, CLI process-spawn level, rep-major interleaving, warm-read fixtures, fresh copies for mutating ops, output parity checked per op. Errors: 0. Parity: identical on all 7 parity-checked ops (startup_help has no output digest). Toolchain: patched upstream dev `blood 0.0.30 (#85370822, store vintage #2e62482c)` (static-CRT link patch; see round 4 in [BLOOD-OPTIMIZATION.md](BLOOD-OPTIMIZATION.md) and [`toolchain/`](../toolchain/README.md)). NOTE: this run executed under elevated host load (Rust startup_help median 12.02 ms vs 8.63 ms in the quiet round-3 canonical run), so absolute medians are inflated ~1.4x; within-run interleaved ordering is the valid comparison. Three round-4 bench runs flip the borderline ops (startup_help / read_large / glob_tree) between blood and rust - see variance note.
 
 | Operation | Rust | Go | Blood (product) | Python | Winner |
 |---|---:|---:|---:|---:|---|
-| startup_help | **8.63** | 11.39 | 9.81 | 34.93 | rust |
-| read_small | **8.76** | 12.21 | 10.18 | 35.33 | rust |
-| read_large | **9.37** | 12.58 | 11.25 | 36.0 | rust |
-| write_small | **11.92** | 15.01 | 14.41 | 40.01 | rust |
-| write_large | 27.89 | 32.01 | **26.71** | 61.27 | blood |
-| regex_search | 112.91 | 126.8 | **77.12** | 144.86 | blood |
-| regex_replace | 144.49 | 89.13 | **84.03** | 100.44 | blood |
-| glob_tree | **10.17** | 15.49 | 11.38 | 55.62 | rust |
+| startup_help | 12.02 | 16.03 | **11.76** | 47.41 | blood |
+| read_small | **13.26** | 17.82 | 14.10 | 52.61 | rust |
+| read_large | **12.56** | 16.89 | 13.97 | 51.03 | rust |
+| write_small | **14.27** | 18.43 | 15.97 | 48.60 | rust |
+| write_large | 34.35 | 42.06 | **31.29** | 82.90 | blood |
+| regex_search | 150.00 | 170.41 | **94.10** | 249.26 | blood |
+| regex_replace | 162.16 | 93.66 | **53.58** | 128.63 | blood |
+| glob_tree | 15.09 | 22.94 | **14.70** | 83.79 | blood |
 
 _Median ms per CLI invocation. Full spread (min/max/stdev) and raw runs: `benchmarks.json`._
 
 ## Scorecard (honest, this run)
 
-- Blood vs Python: **8/8 wins** (2.3x–4.8x on the small ops).
-- Blood vs Go: **8/8 wins.** Closest: regex_replace (84.03 vs 89.13 median this run; Blood min rep 39.24 beats Go min 47.97 — see variance note for the multi-run picture).
-- Blood vs Rust: **3 wins, 5 losses.** Wins: write_large (26.71 vs 27.89), regex_search (77.12 vs 112.91, 1.5x), regex_replace (84.03 vs 144.49). Losses: the five startup-dominated small ops trail Rust by a near-constant ~1.2–2.5 ms. Round 3 built the upstream dev toolchain (HEAD 39173b2f, includes PR #14413) and re-measured: the bare-program spawn floor moved by at most ~0.2–0.4 ms and stays ~1.3 ms above Rust `--help` interleaved; no dev-only flag, manifest/stack/backtrace lever, or app-side change moved it (details in BLOOD-OPTIMIZATION.md round 3). The gap is Blood Windows runtime/CRT loader+init cost, not forge code.
+- Blood vs Python: **8/8 wins**.
+- Blood vs Go: **8/8 wins.** Closest: regex_replace (53.58 vs Go 93.66 median; Blood min 39.969 vs Go min 47.87).
+- Blood vs Rust: **5 wins, 3 losses** this run. Wins: startup_help (11.76 vs 12.02), write_large (31.29 vs 34.35), regex_search (94.10 vs 150.00), regex_replace (53.58 vs 162.16), glob_tree (14.70 vs 15.09). Losses: read_small (14.10 vs 13.26), read_large (13.97 vs 12.56), write_small (15.97 vs 14.27). Round 4 moved the spawn floor by ~0.65-1.6 ms/tool (static-CRT toolchain patch + ws2_32 delay-load + serve-subtree DCE; details in BLOOD-OPTIMIZATION.md round 4): the five former startup losses are now three losses, two of them within host-load noise across runs (variance note). write_small remains the clearest residual gap (~1.7 ms this run; spawn gap plus lock/stat/write-atomic op overhead).
 
-- Binary size: Blood per-tool 323,072 (glob) / 359,424 (read) / 1,101,824 (regex) / 1,447,424 (write) bytes (unchanged from round 2; see benchmarks.json pins for hashes); Rust ~0.43–0.77 MB; Go 4,166,144 bytes; Python = interpreter + scripts.
+- Binary size (round 4, static CRT): Blood per-tool 472,576 (glob) / 507,904 (read) / 1,257,984 (regex) / 1,314,816 (write) bytes (see benchmarks.json pins for hashes; released-toolchain MD builds with the same forge changes are 325,120 / 361,472 / ~1.11 MB / 1,161,728); Rust ~0.43-0.77 MB; Go 4,166,144 bytes; Python = interpreter + scripts.
 
-## Variance note (regex_replace — multi-run, round 3)
+## Variance note (round 4 - multi-run)
 
-`regex_replace` is bimodal in the bench sandbox for Blood and Go (fresh scratch dirs + freshly copied 12 MB destinations per rep; host AV/load waves hit the temp-file write+sync segment for both engines). Medians therefore flip in absolute terms between runs while mins stay ordered. Round-3 evidence (15-rep honest bench unless noted):
+Three honest-bench runs (15 reps) were executed with the round-4 binaries under varying host load. Absolute medians swing ~1.4x with load; the borderline spawn-bound ops flip between blood and rust. Medians (blood / rust):
 
-| Run | Blood median / min | Go median / min | Median winner |
-|---|---:|---:|---|
-| Pre-fix (round-3 baseline, before grow fix) | 102.63 / 40.14 | 60.87 / 42.19 | go (one flipped run) |
-| Post-fix bench run 1 | 41.74 / 37.35 | 44.95 / 40.11 | blood |
-| Post-fix bench run 2 (committed above) | 84.03 / 39.24 | 89.13 / 47.97 | blood |
-| Post-fix local A/B, 21 reps, same warm dir | 45.06 / 38.98 | 51.35 / 46.08 | blood |
+| Run | startup_help | read_small | read_large | write_small | glob_tree | Files committed |
+|---|---:|---:|---:|---:|---:|---|
+| 1 | 15.93 / 14.01 | 13.39 / 12.78 | 15.49 / 15.24 | 23.42 / 19.18 | 15.68 / 14.19 | no |
+| 2 | 12.52 / 13.10 | 12.93 / 12.88 | 12.96 / 13.04 | 18.06 / 16.36 | 16.42 / 15.07 | no |
+| 3 | 11.76 / 12.02 | 14.10 / 13.26 | 13.97 / 12.56 | 15.97 / 14.27 | 14.70 / 15.09 | **yes (table above)** |
 
-The pre-fix flip triggered the round-3 profile: `apply_regex_lit_tpl_bytes` reserved exactly `n` bytes of output capacity, so the final tail push reallocated and recopied the full 12 MB output (~5 ms measured). Reserving `n + n/16 + 4096` (same fix in `apply_regex_dig`) removed that copy; parity and evals unchanged. Post-fix, Blood beats Go on median and min in every bench/A-B run; absolute medians still swing with host load waves, so compare ratios/mins, not single-run absolutes. Rust `regex_replace` is steady (~128–144 ms) because its time is CPU-bound in the regex VM, masking FS waves.
+Stable across all round-4 runs: blood wins write_large / regex_search / regex_replace vs every engine; blood beats Go and Python on all 8 ops in every run; write_small trails Rust in every run. startup_help / read_large / glob_tree are coin-flips at the current floor under load; read_small trails by <1 ms. Run 3 also fixed bench provenance: `BLOOD_EXE` env override in the harness now records the patched-compiler fingerprint (`#85370822`) instead of the installed release.
 
-## What changed in this optimization pass (round 3)
+## What changed in this optimization pass (round 4)
 
-- **Upstream dev toolchain built and measured, not adopted.** Cloned `anomalyco/blood@39173b2f` (includes PR #14413 env-scan fix), bootstrapped with installed 0.0.30 as seed (`blood load --stage-only .` → `blood build blood.drive.main` → `--std-store` → `bdev.main`; dev fingerprint `blood 0.0.30 (#73f1c0f6, store vintage #2e62482c)`). Bare-probe interleaved spawn: dev ≈ 0.2–0.4 ms under 0.0.30, still ≈1.3 ms over Rust. Forge rebuilt with dev (source needs `std.tasks.PoolTasks` → `std.tasks.Tasks.Live`, an unreleased API rename): evals 197/0, honest bench within host noise of 0.0.30 on all 8 ops. Not adopted: porting committed source to the unreleased rename would break builds with the released toolchain for no material gain. Revisit when a release ships the rename (one-line port in 5 stub files).
-- **regex_replace output-capacity fix** (`blood/regex.blood`): literal-template and digit-plus byte applies reserve slack capacity so the tail push no longer reallocates+recopies the whole output. Measured ~5 ms/rep locally; see variance note.
-- Round-2 work (parallel grep, regex byte path, per-tool DCE, tail/glob fast paths) is unchanged; see git history and BLOOD-OPTIMIZATION.md rounds 1–2.
+- **Static-CRT toolchain patch (the floor mover).** Upstream dev `link_policy.blood` forced `-fms-runtime-lib=dll` (`/MD`): every spawn mapped UCRT facades + `vcruntime140.dll` + `ws2_32.dll`. Patch `toolchain/patches/0001-static-crt-link-policy.patch` switches to `-fms-runtime-lib=static` with `libcmt`; forged binaries now import only kernel32/synchronization (+bcrypt where used), ws2_32 as delay-import. Interleaved `--help`: MT beats MD by 0.65-1.6 ms/tool; MT read `--help` reaches parity-or-better vs Rust. Rebuild: `toolchain/build-toolchain.ps1` + `scripts/build-blood-dev.ps1` (stages the dev `PoolTasks`->`Tasks.Live` rename; committed source stays released-compatible). Fingerprint `blood 0.0.30 (#85370822, store vintage #2e62482c)` at upstream `39173b2f`.
+- **ws2_32 delay-load (`blood/package.blood`).** `ffi.windows` ld_flags `-Wl,/DELAYLOAD:ws2_32.dll` (supported by released 0.0.30 and dev). Verified loaded-module lists drop ws2_32+rpcrt4 at startup; measured gain on real tools only ~0.1-0.2 ms (C probes sized static ws2_32 at ~+0.9 ms, but the cost does not fully transfer to Blood binaries). Kept: principled, harmless. dbghelp needed no action: Blood already LoadLibrarys it dynamically on the crash path (not a static import - the round-4 hypothesis was wrong there). vcruntime140 delay-load measured neutral-to-negative (memcpy-class symbols are called during CRT init) - not taken outside the MT switch, which removes the import entirely.
+- **Serve-subtree DCE (`blood/write.blood`).** `do_serve` is unreachable on every binary (tool_gate refuses `serve`; it is in no tool_cmds list). Stubbing its body to `2u8` (gate refusal wording/rc unchanged - the stub never runs) lets LTO drop the serve loop subtree: write binary 1,447,424 -> 1,161,728 bytes (MD) / 1,602,560 -> 1,314,816 (MT).
+- **Bench provenance fix (`evals/bench/run_honest_bench.py`).** `BLOOD_EXE` env override for the version probe; without it the harness recorded the installed released fingerprint while timing patched-toolchain binaries.
+- Round-3 regex grow fix and all round-1/2 work unchanged; see git history and BLOOD-OPTIMIZATION.md rounds 1-3.
 
 ## Remaining gaps / next ideas (in order)
 
-1. Startup floor (~1.2–2.5 ms vs Rust): dev toolchain, dev-only flags (`--frame-pointer none`, `--trap abort`, `--tune-cpu`, opt0/lto-off), stack reserve, embedded manifest (opt-out is fail-closed in upstream's ld_flags validator; removing it would also drop UTF-8/long-path semantics), `BLOOD_BACKTRACE=0`, and entry-wrapper mimicry all measured — none moves the floor materially. Remaining cost is loader/CRT/runtime-init inside upstream Blood; a fix belongs upstream (or a future release carrying more than PR #14413).
-2. General regex VM path (non-literal patterns) still expands the haystack to codepoints in `apply_regex_text`/`re_search`. The bench patterns take the literal/prefix byte paths; a required-prefix byte pre-scan with candidate windows is the next step for grouped/class patterns.
-3. `write_large` work margin over Rust is ~1.2 ms median this run; the byte-copy fast path from round 1 carries it. Further gains would need avoiding the lock-file open/range-lock per op, which is SPEC-visible concurrency behavior — not taken.
+1. write_small (~1.7 ms vs Rust): spawn gap plus op overhead. Clock probes put lock_open+lock_range at ~0.16 ms and the exists/lstat/symlink probes + file_nl/json checks at ~0.17 ms inside h_write; collapsing the three existence probes into one stat and skipping write_atomic's re-stat on the known-fresh fast path are the remaining forge-side shaves (~0.1-0.3 ms) - not yet taken. The rest is the spawn floor (item 2) plus temp+rename costs both engines pay.
+2. Spawn floor residual (~0.5 ms bare-program vs Rust): bare MT Blood (`return 0`) still trails Rust `--help`. Ablations: manifest ~0.15 ms (not removed - UTF-8 ACP/long-path semantics), `BLOOD_BACKTRACE=0` ~0.16 ms (not taken - crash-filter semantics), entry-wrapper mimicry ~0. Remaining is scrt static-CRT startup (onexit/env/argv init) + Blood entry/rt init spread thin; a custom minimal entry (argv via GetCommandLineW is already how std reads it) is the next toolchain experiment, with TLS/onexit regression risk.
+3. General regex VM path (non-literal patterns) still expands the haystack to codepoints. Bench patterns take the literal/prefix byte paths.
 
-## Tests run with this bench (2027-01-01, round 3)
+## Tests run with this bench (2027-01-01, round 4)
 
-- `pwsh -File scripts/build-blood.ps1` — 5 binaries rebuilt with released `blood 0.0.30 (#29ac5249)` after the regex grow fix (deterministic: pre-fix hashes reproduced byte-identically before the fix).
-- `python evals/blood/run_blood_evals.py` (full) — **197 pass / 0 fail / 0 xfail / 0 xpass / 6 skip** against `blood-forge-*` (also 197/0 against the experimental dev-built set).
-- `python evals/bench/run_honest_bench.py --reps 15` ×4 this round (1 pre-fix baseline, 2 post-fix, 1 dev-toolchain) — errors_zero=True, output parity all True every run; committed files are the post-fix run at 2027-01-01T12:13:52Z above.
-- Local interleaved A/B (21 reps, fresh 12 MB copies, same dir): regex_replace Blood median 45.06 / Go 51.35 post-fix.
+- `pwsh -File scripts/build-blood-dev.ps1` - 5 binaries built with patched dev compiler `blood 0.0.30 (#85370822, store vintage #2e62482c)` + smoke via `build-blood.ps1 -SmokeOnly` (per-tool ok). Released-toolchain build (`scripts/build-blood.ps1`, MD) also verified with the same forge sources (delayload package + serve stub compile and run under 0.0.30 #29ac5249).
+- `python evals/blood/run_blood_evals.py` (full) - **197 pass / 0 fail / 0 xfail / 0 xpass / 6 skip** against the round-4 `blood-forge-*` set.
+- `python evals/bench/run_honest_bench.py --reps 15` x3 this round (run 3 committed above) - errors_zero=True, output parity all True every run. Run 3 invoked with `BLOOD_EXE=S:\artifacts\blood-dev-mt\bin\blood.exe` so provenance pins the patched fingerprint.
+- PE/module checks: `llvm-readobj --coff-imports` (MT binaries import kernel32/synch/bcrypt only; ws2_32 in delay-import directory), loaded-module enumeration via EnumProcessModulesEx on a stdin-blocked write process (MD delay-load drops ws2_32+rpcrt4; Rust loads 6 modules, Blood-MD 10 -> 8 with delay-load).
 - Baselines not rebuilt (Rust/Go dist binaries from 2026-12-30 still timed as-is, SHA-pinned in `benchmarks.json`).

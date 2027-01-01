@@ -2983,31 +2983,12 @@ fn worker_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEn
     }
 }
 
+// Unreachable on every shipped binary: tool_gate refuses "serve" (it is in no
+// tool_cmds list), so this body never runs. Stubbed to let LTO drop the serve
+// loop subtree (~288 KB in the write binary, round 4). Restore from git history
+// if serve is ever ungated.
 fn do_serve(ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
-    let work: std.sync.Channel<Vec<u8>> = std.sync.Channel.new(128u64)
-    let pending: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
-    let cache: std.sync.Mutex<Vec<ReadEntry>> = std.sync.Mutex.new(Vec.new())
-    let emit_lock: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
-    scope {
-        let rd = fork { reader_loop(work, cache, pending, emit_lock, ldir.clone()) }
-        let w1 = fork { worker_loop(work, cache, pending, emit_lock, ldir.clone()) }
-        let w2 = fork { worker_loop(work, cache, pending, emit_lock, ldir.clone()) }
-        let w3 = fork { worker_loop(work, cache, pending, emit_lock, ldir.clone()) }
-        let w4 = fork { worker_loop(work, cache, pending, emit_lock, ldir.clone()) }
-        rd.join_ok()
-        let deadline: u64 = std.sys.Clock.now() + 30000000000u64
-        while pending.load(std.sync.Ordering.Acquire) > 0u64 && std.sys.Clock.now() < deadline {
-        }
-        std.sync.Channel.close(work)
-        w1.join_ok()
-        w2.join_ok()
-        w3.join_ok()
-        w4.join_ok()
-    }
-    std.sync.Channel.release(move work)
-    let _c = std.sync.Mutex.into_inner(move cache)
-    let _e = std.sync.Mutex.into_inner(move emit_lock)
-    0u8
+    2u8
 }
 
 fn apply_single_opt(op: Op, keep_orig: bool) -> (FileState, u64) needs { std.sys.Fs } fails { Oops } {
