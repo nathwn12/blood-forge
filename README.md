@@ -27,7 +27,7 @@ blood-forge: error: hello.txt: count guard failed (expected 1, found 0); file un
 
 ## Install / agent setup
 
-From the `v0.2.4` release assets, run the installer (no Blood toolchain and no PATH required):
+From the `v0.2.6` release assets, run the installer (no Blood toolchain and no PATH required):
 
 ```powershell
 .\blood-forge-install.exe                              # auto-detect global harnesses
