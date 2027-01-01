@@ -1,0 +1,97 @@
+diff --git a/compiler/drive_core/link_policy.blood b/compiler/drive_core/link_policy.blood
+index e0dc439..faf966c 100644
+--- a/compiler/drive_core/link_policy.blood
++++ b/compiler/drive_core/link_policy.blood
+@@ -1904,18 +1904,34 @@ pub fn cdylib_apple_export_list_for(exports: Vec<str>, pfx: str) -> str {
+ priv const WINDOWS_STACK_RESERVE_FLAG: str = "-Wl,/STACK:8388608"
+ priv const WINDOWS_MAIN_CRT_ENTRY_FLAG: str = "-Wl,/ENTRY:mainCRTStartup"
+ 
++/// Toolchain patch 0002: minimal-entry flag for Windows executables. The PE entry
++/// point is Blood's own `@blood_min_entry` (emitted beside `@main`), which calls
++/// `__blood_rt_init`, rebuilds narrow argv/envp via Win32, calls `@main`, then
++/// `fflush` + `ExitProcess` — bypassing `mainCRTStartup` (scrt argv/env/locale
++/// construction and `exit()` teardown). A console subsystem is named explicitly
++/// because lld-link no longer infers one from the CRT startup object.
++priv const WINDOWS_MIN_ENTRY_FLAG: str = "-Wl,/ENTRY:blood_min_entry"
++priv const WINDOWS_CONSOLE_SUBSYSTEM_FLAG: str = "-Wl,/SUBSYSTEM:CONSOLE"
++
+ /// MSVC delay-load helper archive stem (`delayimp.lib`, providing `__delayLoadHelper2`), linked
+ /// automatically on Windows when `ld_flags` contains `/DELAYLOAD:` (shared with `link_proof`).
+ pub const WINDOWS_DELAYIMP_LIB_STEM: str = "delayimp"
+ priv const WINDOWS_DELAYIMP_LIB_FLAG: str = "-ldelayimp"
+ 
+ /// Required Windows system and dynamic UCRT libraries passed when linking via `clang.exe` + `lld-link`.
+-priv const WINDOWS_SYSTEM_LIBS: [str; 6] = [
++priv const WINDOWS_SYSTEM_LIBS: [str; 8] = [
+     "-lkernel32",
+     "-lsynchronization",
+     "-lbcrypt",
+     "-lws2_32",
+     "-llibcmt",
++    // Toolchain patch 0002: with the minimal entry the CRT startup object is never
++    // pulled, so its `ucrt.lib` default-library directive never fires and the static
++    // UCRT stdio symbols (`__stdio_common_*`) stay undefined. Name it explicitly.
++    "-llibucrt",
++    // Static `mem*`/`__C_specific_handler` live in vcruntime.lib, likewise normally
++    // pulled by a startup-object default-library directive.
++    "-llibvcruntime",
+     "-llegacy_stdio_definitions",
+ ]
+ 
+@@ -2313,10 +2329,22 @@ pub fn link_argv_with_ver(plan: LinkPlan, inputs: LinkInputs, rsp: str, tmp: str
+     if win_res_should_embed(plan, inputs) {
+         out.push("-Wl,/MANIFEST:NO")
+     }
++    // Toolchain patch 0002: Windows executables enter at `@blood_min_entry` unless the
++    // package named its own entry. HostExport keeps the CRT entry (its host loads it
++    // through the normal loader path and only the GUI-subsystem case needed the
++    // explicit `mainCRTStartup` below).
++    if fmt is .Coff
++        && plan.kind is .Executable
++        && !win_ld_flags_has_entry(inputs.ld_flags) {
++        out.push(WINDOWS_MIN_ENTRY_FLAG.clone())
++        if !win_ld_flags_is_gui_subsystem(inputs.ld_flags) {
++            out.push(WINDOWS_CONSOLE_SUBSYSTEM_FLAG.clone())
++        }
++    }
+     // Blood emits `@main` rather than `WinMain`; under `/SUBSYSTEM:WINDOWS`, `lld-link` and
+     // `link.exe` default to `WinMainCRTStartup` unless `/ENTRY:mainCRTStartup` is explicit.
+     if fmt is .Coff
+-        && (plan.kind is .Executable | .HostExport)
++        && plan.kind is .HostExport
+         && win_ld_flags_is_gui_subsystem(inputs.ld_flags)
+         && !win_ld_flags_has_entry(inputs.ld_flags) {
+         out.push(WINDOWS_MAIN_CRT_ENTRY_FLAG.clone())
+diff --git a/compiler/llvm/llvm_unit_entry.blood b/compiler/llvm/llvm_unit_entry.blood
+index 25aebc5..6847a37 100644
+--- a/compiler/llvm/llvm_unit_entry.blood
++++ b/compiler/llvm/llvm_unit_entry.blood
+@@ -1486,9 +1486,28 @@ priv fn entry_emit_main(spec: EntryIrSpec, target: LlvmTarget, buf_flush: Option
+         out.push("define weak void @_start() #0 {\nentry:\n  %ec = call i32 @__main_argc_argv(i32 0, ptr null)\n  %nz = icmp ne i32 %ec, 0\n  br i1 %nz, label %exit, label %ok\nexit:\n  $WASM_LATCH_RETIRE_IR\n  call void @__wasi_proc_exit(i32 %ec)\n  unreachable\nok:\n  ret void\n}\n")
+     }
+     if test_done is .Emit { push_entry_test_done_helpers(mut out, target) }
++    if win { push_blood_min_entry_ir(mut out) }
+     out
+ }
+ 
++
++/// Custom minimal Windows process entry (toolchain patch 0002), emitted after `@main`.
++/// The PE entry point is this function (`/ENTRY:blood_min_entry`), so the MSVC static-CRT
++/// startup (`mainCRTStartup`) never runs: no CRT argv/env construction and no `exit()`
++/// teardown. The entry instead runs the scrt initializer sequence the static CRT needs
++/// (`__scrt_initialize_crt`, `__scrt_initialize_onexit_tables`, `_initterm_e` over the
++/// `.CRT$XI` section — this also initializes the stack cookie and stdio), then Blood's
++/// own `__blood_rt_init` directly (the only `.CRT$XCU` global ctor Blood emits),
++/// reconstructs narrow `argc`/`argv` from `GetCommandLineA` with the MSVC quoting rules
++/// (in place, in a static buffer; at most 1023 stored arguments) and `envp` from
++/// `GetEnvironmentStringsA` (at most 4095 stored entries, block intentionally not freed),
++/// then calls `@main` and ends the process with `fflush` + `ExitProcess`. CRT services
++/// Blood-generated code uses (stdio, `malloc`, `getenv`, `_setmode`) initialize lazily on
++/// first use in the static UCRT.
++priv fn push_blood_min_entry_ir(mut out: str) {
++    out.push("@.blood_min_cmdbuf = private global [32768 x i8] zeroinitializer, align 8\n@.blood_min_argv = private global [1024 x ptr] zeroinitializer, align 8\n@.blood_min_envp = private global [4096 x ptr] zeroinitializer, align 8\ndeclare ptr @GetCommandLineA()\ndeclare ptr @GetEnvironmentStringsA()\ndeclare i32 @__scrt_initialize_crt()\ndeclare i32 @__scrt_initialize_onexit_tables(i32)\ndeclare i32 @_initterm_e(ptr, ptr)\n@__xi_a = external global ptr\n@__xi_z = external global ptr\ndeclare void @ExitProcess(i32) noreturn\ndefine i32 @blood_min_entry() #0 {\nentry:\n  %scr0 = call i32 @__scrt_initialize_crt()\n  %scr1 = call i32 @__scrt_initialize_onexit_tables(i32 0)\n  %scr2 = call i32 @_initterm_e(ptr @__xi_a, ptr @__xi_z)\n  call void @__blood_rt_init()\n  %cmd = call ptr @GetCommandLineA()\n  br label %bme_copy\nbme_copy:\n  %ci = phi i64 [ 0, %entry ], [ %ci_next, %bme_copy_body ]\n  %cp = getelementptr inbounds i8, ptr %cmd, i64 %ci\n  %c = load i8, ptr %cp, align 1\n  %is_end = icmp eq i8 %c, 0\n  %full = icmp uge i64 %ci, 32767\n  %stop = or i1 %is_end, %full\n  br i1 %stop, label %bme_copied, label %bme_copy_body\nbme_copy_body:\n  %dp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %ci\n  store i8 %c, ptr %dp, align 1\n  %ci_next = add i64 %ci, 1\n  br label %bme_copy\nbme_copied:\n  %ep0 = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %ci\n  store i8 0, ptr %ep0, align 1\n  br label %bme_outer\nbme_outer:\n  %si = phi i64 [ 0, %bme_copied ], [ %si_skip, %bme_skip ], [ %si_te, %bme_tokend ]\n  %di = phi i64 [ 0, %bme_copied ], [ %di, %bme_skip ], [ %di_te, %bme_tokend ]\n  %ac = phi i64 [ 0, %bme_copied ], [ %ac, %bme_skip ], [ %ac_tok, %bme_tokend ]\n  %sp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %si\n  %ch = load i8, ptr %sp, align 1\n  %is_nul = icmp eq i8 %ch, 0\n  br i1 %is_nul, label %bme_parse_done, label %bme_outer2\nbme_outer2:\n  %is_sp = icmp eq i8 %ch, 32\n  %is_tab = icmp eq i8 %ch, 9\n  %is_blank = or i1 %is_sp, %is_tab\n  br i1 %is_blank, label %bme_skip, label %bme_tok_start\nbme_skip:\n  %si_skip = add i64 %si, 1\n  br label %bme_outer\nbme_tok_start:\n  %slot_ok = icmp ult i64 %ac, 1023\n  br i1 %slot_ok, label %bme_tok_slot, label %bme_token_slot\nbme_tok_slot:\n  %avp = getelementptr inbounds ptr, ptr @.blood_min_argv, i64 %ac\n  %dstp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di\n  store ptr %dstp, ptr %avp, align 8\n  %ac_next = add i64 %ac, 1\n  br label %bme_token_slot\nbme_token_slot:\n  %ac_tok = phi i64 [ %ac_next, %bme_tok_slot ], [ %ac, %bme_tok_start ]\n  %si_t0 = phi i64 [ %si, %bme_tok_slot ], [ %si, %bme_tok_start ]\n  %di_t0 = phi i64 [ %di, %bme_tok_slot ], [ %di, %bme_tok_start ]\n  br label %bme_token\nbme_token:\n  %si2 = phi i64 [ %si_t0, %bme_token_slot ], [ %si_e, %bme_emit ], [ %si_qq, %bme_qq ], [ %si_qt, %bme_qtoggle ], [ %si_bsret, %bme_bsret ]\n  %di2 = phi i64 [ %di_t0, %bme_token_slot ], [ %di_e, %bme_emit ], [ %di_qq, %bme_qq ], [ %di_qt, %bme_qtoggle ], [ %di_bsret, %bme_bsret ]\n  %inq2 = phi i1 [ false, %bme_token_slot ], [ %inq2, %bme_emit ], [ %inq2, %bme_qq ], [ %inq_qt, %bme_qtoggle ], [ %inq_bsret, %bme_bsret ]\n  %sp2 = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %si2\n  %ch2 = load i8, ptr %sp2, align 1\n  %is_nul2 = icmp eq i8 %ch2, 0\n  br i1 %is_nul2, label %bme_end_nul, label %bme_tok2\nbme_tok2:\n  %is_bs = icmp eq i8 %ch2, 92\n  br i1 %is_bs, label %bme_bs0, label %bme_tok3\nbme_tok3:\n  %is_q = icmp eq i8 %ch2, 34\n  br i1 %is_q, label %bme_quote, label %bme_tok4\nbme_tok4:\n  %is_sp3 = icmp eq i8 %ch2, 32\n  %is_tab3 = icmp eq i8 %ch2, 9\n  %is_blank3 = or i1 %is_sp3, %is_tab3\n  %inq_not = xor i1 %inq2, true\n  %to_end3 = and i1 %is_blank3, %inq_not\n  br i1 %to_end3, label %bme_end_blank, label %bme_emit\nbme_emit:\n  %pe = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di2\n  store i8 %ch2, ptr %pe, align 1\n  %di_e = add i64 %di2, 1\n  %si_e = add i64 %si2, 1\n  br label %bme_token\nbme_quote:\n  %si_q1 = add i64 %si2, 1\n  %qp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %si_q1\n  %nc = load i8, ptr %qp, align 1\n  %is_q3 = icmp eq i8 %nc, 34\n  %both = and i1 %inq2, %is_q3\n  br i1 %both, label %bme_qq, label %bme_qtoggle\nbme_qq:\n  %pqq0 = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di2\n  store i8 34, ptr %pqq0, align 1\n  %di_qq = add i64 %di2, 1\n  %si_qq = add i64 %si2, 2\n  br label %bme_token\nbme_qtoggle:\n  %inq_qt = xor i1 %inq2, true\n  %si_qt = add i64 %si2, 1\n  %di_qt = add i64 %di2, 0\n  br label %bme_token\nbme_bs0:\n  br label %bme_bs\nbme_bs:\n  %bsi = phi i64 [ %si2, %bme_bs0 ], [ %bsi_next, %bme_bs_body ]\n  %nbs = phi i64 [ 0, %bme_bs0 ], [ %nbs_next, %bme_bs_body ]\n  %bsp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %bsi\n  %bsc = load i8, ptr %bsp, align 1\n  %is_bs2 = icmp eq i8 %bsc, 92\n  br i1 %is_bs2, label %bme_bs_body, label %bme_bs_done\nbme_bs_body:\n  %bsi_next = add i64 %bsi, 1\n  %nbs_next = add i64 %nbs, 1\n  br label %bme_bs\nbme_bs_done:\n  %is_q2 = icmp eq i8 %bsc, 34\n  br i1 %is_q2, label %bme_bs_quote, label %bme_bs_plain\nbme_bs_plain:\n  br label %bme_put_plain\nbme_put_plain:\n  %pi_p = phi i64 [ 0, %bme_bs_plain ], [ %pi_p_next, %bme_put_plain_body ]\n  %di_p = phi i64 [ %di2, %bme_bs_plain ], [ %di_p_next, %bme_put_plain_body ]\n  %done_p = icmp uge i64 %pi_p, %nbs\n  br i1 %done_p, label %bme_bsret_plain, label %bme_put_plain_body\nbme_put_plain_body:\n  %pp = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di_p\n  store i8 92, ptr %pp, align 1\n  %di_p_next = add i64 %di_p, 1\n  %pi_p_next = add i64 %pi_p, 1\n  br label %bme_put_plain\nbme_bsret_plain:\n  br label %bme_bsret\nbme_bs_quote:\n  %half = udiv i64 %nbs, 2\n  %odd64 = and i64 %nbs, 1\n  %is_odd = icmp ne i64 %odd64, 0\n  br label %bme_put_quote\nbme_put_quote:\n  %pi_q = phi i64 [ 0, %bme_bs_quote ], [ %pi_q_next, %bme_put_quote_body ]\n  %di_q = phi i64 [ %di2, %bme_bs_quote ], [ %di_q_next, %bme_put_quote_body ]\n  %done_q = icmp uge i64 %pi_q, %half\n  br i1 %done_q, label %bme_bs_q_done, label %bme_put_quote_body\nbme_put_quote_body:\n  %pq = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di_q\n  store i8 92, ptr %pq, align 1\n  %di_q_next = add i64 %di_q, 1\n  %pi_q_next = add i64 %pi_q, 1\n  br label %bme_put_quote\nbme_bs_q_done:\n  br i1 %is_odd, label %bme_bs_odd, label %bme_bs_even\nbme_bs_odd:\n  %po = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di_q\n  store i8 34, ptr %po, align 1\n  %di_o = add i64 %di_q, 1\n  %si_o = add i64 %bsi, 1\n  br label %bme_bsret_odd\nbme_bsret_odd:\n  br label %bme_bsret\nbme_bs_even:\n  %si_e1 = add i64 %bsi, 1\n  %np2 = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %si_e1\n  %nc2 = load i8, ptr %np2, align 1\n  %is_q4 = icmp eq i8 %nc2, 34\n  %both2 = and i1 %inq2, %is_q4\n  br i1 %both2, label %bme_bs_qq, label %bme_bs_toggle\nbme_bs_qq:\n  %pqq1 = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di_q\n  store i8 34, ptr %pqq1, align 1\n  %di_qq2 = add i64 %di_q, 1\n  %si_qq2 = add i64 %bsi, 2\n  br label %bme_bsret_qq\nbme_bsret_qq:\n  br label %bme_bsret\nbme_bs_toggle:\n  %inq_bt = xor i1 %inq2, true\n  %si_bt = add i64 %bsi, 1\n  br label %bme_bsret_toggle\nbme_bsret_toggle:\n  br label %bme_bsret\nbme_bsret:\n  %si_bsret = phi i64 [ %bsi, %bme_bsret_plain ], [ %si_o, %bme_bsret_odd ], [ %si_qq2, %bme_bsret_qq ], [ %si_bt, %bme_bsret_toggle ]\n  %di_bsret = phi i64 [ %di_p, %bme_bsret_plain ], [ %di_o, %bme_bsret_odd ], [ %di_qq2, %bme_bsret_qq ], [ %di_q, %bme_bsret_toggle ]\n  %inq_bsret = phi i1 [ %inq2, %bme_bsret_plain ], [ %inq2, %bme_bsret_odd ], [ %inq2, %bme_bsret_qq ], [ %inq_bt, %bme_bsret_toggle ]\n  br label %bme_token\nbme_end_nul:\n  %den = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di2\n  store i8 0, ptr %den, align 1\n  %di_en = add i64 %di2, 1\n  %si_en = add i64 %si2, 1\n  br label %bme_tokend\nbme_end_blank:\n  %deb = getelementptr inbounds i8, ptr @.blood_min_cmdbuf, i64 %di2\n  store i8 0, ptr %deb, align 1\n  %di_eb = add i64 %di2, 1\n  %si_eb = add i64 %si2, 1\n  br label %bme_tokend\nbme_tokend:\n  %si_te = phi i64 [ %si_en, %bme_end_nul ], [ %si_eb, %bme_end_blank ]\n  %di_te = phi i64 [ %di_en, %bme_end_nul ], [ %di_eb, %bme_end_blank ]\n  br label %bme_outer\nbme_parse_done:\n  %ac_d = phi i64 [ %ac, %bme_outer ]\n  %avp0 = getelementptr inbounds ptr, ptr @.blood_min_argv, i64 %ac_d\n  store ptr null, ptr %avp0, align 8\n  br label %bme_env0\nbme_env0:\n  %env = call ptr @GetEnvironmentStringsA()\n  %env_null = icmp eq ptr %env, null\n  br i1 %env_null, label %bme_env_done0, label %bme_env\nbme_env_done0:\n  %ev0 = getelementptr inbounds ptr, ptr @.blood_min_envp, i64 0\n  store ptr null, ptr %ev0, align 8\n  br label %bme_call\nbme_env:\n  %ei = phi ptr [ %env, %bme_env0 ], [ %ei_next, %bme_env_next ]\n  %en = phi i64 [ 0, %bme_env0 ], [ %en_next, %bme_env_next ]\n  %ec0 = load i8, ptr %ei, align 1\n  %is_eend = icmp eq i8 %ec0, 0\n  %efull = icmp uge i64 %en, 4095\n  %estop = or i1 %is_eend, %efull\n  br i1 %estop, label %bme_env_done, label %bme_env_body\nbme_env_body:\n  %evp = getelementptr inbounds ptr, ptr @.blood_min_envp, i64 %en\n  store ptr %ei, ptr %evp, align 8\n  br label %bme_env_scan\nbme_env_scan:\n  %ep2 = phi ptr [ %ei, %bme_env_body ], [ %ep_next, %bme_env_scan_body ]\n  %ec1 = load i8, ptr %ep2, align 1\n  %is_z = icmp eq i8 %ec1, 0\n  br i1 %is_z, label %bme_env_next, label %bme_env_scan_body\nbme_env_scan_body:\n  %ep_next = getelementptr inbounds i8, ptr %ep2, i64 1\n  br label %bme_env_scan\nbme_env_next:\n  %ei_next = getelementptr inbounds i8, ptr %ep2, i64 1\n  %en_next = add i64 %en, 1\n  br label %bme_env\nbme_env_done:\n  %evp2 = getelementptr inbounds ptr, ptr @.blood_min_envp, i64 %en\n  store ptr null, ptr %evp2, align 8\n  br label %bme_call\nbme_call:\n  %ac32 = trunc i64 %ac_d to i32\n  %rc = call i32 @main(i32 %ac32, ptr @.blood_min_argv, ptr @.blood_min_envp)\n  %fl = call i32 @fflush(ptr null)\n  call void @ExitProcess(i32 %rc)\n  unreachable\n}\n")
++}
++
+ priv fn emit_entry_ir_direct(spec: EntryIrSpec) -> UnitEmission fails { BodyGap } {
+     let _ = validate_entry_prop_rt(spec)?
+     if spec.prop_rt is Option.Some(prt) {
