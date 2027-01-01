@@ -2768,7 +2768,7 @@ fn serve_regex_dry(op: Op) -> str needs { std.sys.Fs } fails { Oops } {
     unified_diff(path.clone(), st2.orig_text.clone(), st2.current.clone(), op.full)
 }
 
-fn execute_op(op: Op, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Oops } {
+fn execute_op(op: Op, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Oops } {
     let kind: str = if op.kind == "set" { "json-set" } else { op.kind.clone() }
     if kind == "ping" { return "pong" }
     if kind == "echo" { return op.echo_text.clone() }
@@ -2853,7 +2853,7 @@ fn err_resp(idv: std.json.Value, msg: str, ms: u64) -> str {
     ob.finish().encode()
 }
 
-fn handle_parsed(v: std.json.Value, t0: u64, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn handle_parsed(v: std.json.Value, t0: u64, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let idv: std.json.Value = match jfield(v, "id") {
         .Some(x) => x,
         .None => std.json.Value.Null,
@@ -2893,7 +2893,7 @@ fn parse_request(line: Vec<u8>) -> Result<std.json.Value, str> {
     }
 }
 
-fn handle_line(line: Vec<u8>, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn handle_line(line: Vec<u8>, cache: std.sync.Mutex<Vec<ReadEntry>>, ldir: LockCtx) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let t0: u64 = std.sys.Clock.now()
     match parse_request(line) {
         .Ok(v) => handle_parsed(v, t0, cache, ldir.clone()),
@@ -2924,7 +2924,7 @@ fn emit_locked(s: str, emit_lock: std.sync.Mutex<u64>) needs { std.sys.Stdio } {
     emit_lock.with { mut g => emit_line(s) }
 }
 
-fn route_line(move line: Vec<u8>, work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
+fn route_line(move line: Vec<u8>, work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let t0: u64 = std.sys.Clock.now()
     match parse_request(line) {
         .Ok(v) => {
@@ -2946,7 +2946,7 @@ fn route_line(move line: Vec<u8>, work: std.sync.Channel<Vec<u8>>, cache: std.sy
     }
 }
 
-fn reader_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
+fn reader_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let buf: std.bytes.Bytes = std.bytes.Bytes.new()
     loop {
         let n: u64 = match (try std.sys.Stdio.read_in(mut buf)) {
@@ -2968,7 +2968,7 @@ fn reader_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEn
     }
 }
 
-fn worker_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
+fn worker_loop(work: std.sync.Channel<Vec<u8>>, cache: std.sync.Mutex<Vec<ReadEntry>>, pending: std.sync.Atomic<u64>, emit_lock: std.sync.Mutex<u64>, ldir: LockCtx) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     loop {
         match (try work.recv()) {
             .Ok(line) => {

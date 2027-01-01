@@ -205,16 +205,44 @@ fn stream_tail_inner(fd: std.os.Fd, size: u64, start0: u64, want_lines: u64, ful
         end = start
     }
     let all: std.bytes.Bytes = std.bytes.Bytes.new()
-    let rev: u64 = 0u64
-    while rev < chunks.len() {
-        let seg3: Vec<u8> = chunks[chunks.len() - 1u64 - rev].clone()
-        let sv3: [u8] = seg3
-        all.push_bytes(sv3)
-        rev += 1u64
+    while chunks.len() > 0u64 {
+        match (try chunks.pop()) {
+            .Ok(segv) => {
+                let sv: [u8] = segv
+                all.push_bytes(sv)
+            },
+            .Err(_) => break,
+        }
     }
     let av: [u8] = all.view_of()
     let tstart: u64 = if first_start == 0u64 { start0 } else { 0u64 }
-    let text: str = match (try std.text.from_utf8_slice(av[tstart..av.len()])) {
+    let pos: u64 = av.len()
+    if pos > tstart && av[pos - 1u64] == 10u8 {
+        pos -= 1u64
+        if pos > tstart && av[pos - 1u64] == 13u8 { pos -= 1u64 }
+    } else if pos > tstart && av[pos - 1u64] == 13u8 {
+        pos -= 1u64
+    }
+    let line_end: u64 = pos
+    let cut: u64 = tstart
+    let found_lines: u64 = 0u64
+    while found_lines < want_lines {
+        let j: u64 = line_end
+        while j > tstart && av[j - 1u64] != 10u8 && av[j - 1u64] != 13u8 {
+            j -= 1u64
+        }
+        cut = j
+        found_lines += 1u64
+        if j <= tstart { break }
+        line_end = j
+        if av[line_end - 1u64] == 10u8 {
+            line_end -= 1u64
+            if line_end > tstart && av[line_end - 1u64] == 13u8 { line_end -= 1u64 }
+        } else {
+            line_end -= 1u64
+        }
+    }
+    let text: str = match (try std.text.from_utf8_slice(av[cut..av.len()])) {
         .Ok(t) => t,
         .Err(_) => return .None,
     }
@@ -941,7 +969,7 @@ fn h_read(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops
     0u8
 }
 
-fn h_grep(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Oops } {
+fn h_grep(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Oops } {
     let nargs: u64 = args.len()
     let (pos, opts, bools): (Vec<str>, Map<str, str>, Map<str, bool>) = split_flags(args, ["--max", "--max-matches", "--glob"], ["-i", "--ignore-case", "--case-insensitive", "--full"], 1u64, nargs)?
     if pos.len() < 2u64 {

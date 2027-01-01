@@ -1444,8 +1444,7 @@ fn rx_literal_template(rx: Regex) -> Option<LitTpl> {
     .Some(LitTpl { lit: lit, gstart: gstart, gend: gend })
 }
 
-fn apply_regex_lit_tpl(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>, text: str, spec: (u8, i64)) -> (str, u64) fails { Oops } {
-    let hay: [u8] = text
+fn apply_regex_lit_tpl_bytes(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>, hay: [u8], spec: (u8, i64)) -> (std.bytes.Bytes, u64) fails { Oops } {
     let n: u64 = hay.len()
     let needle: [u8] = tpl.lit
     let plen: u64 = needle.len()
@@ -1491,10 +1490,72 @@ fn apply_regex_lit_tpl(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>, text:
         let want2: str = if spec.0 == 0u8 { want_full } else if spec.0 == 2u8 { "${want_full}${spec.1}" } else { "${spec.1}" }
         fail Oops { msg: "count guard failed (expected ${want2}, found ${found})" }
     }
+    (out, found)
+}
+
+fn apply_regex_lit_tpl(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>, text: str, spec: (u8, i64)) -> (str, u64) fails { Oops } {
+    let hay: [u8] = text
+    let (out, found): (std.bytes.Bytes, u64) = apply_regex_lit_tpl_bytes(tpl, plan, name_groups, hay, spec)?
     match (try out.into_str()) {
         .Ok(t) => (t, found),
         .Err(_) => fail Oops { msg: "regex: result is not valid utf-8" },
     }
+}
+
+fn try_regex_replace_bytes(op: Op) -> Option<u64> needs { std.sys.Fs } fails { Oops } {
+    let pb: [u8] = op.pattern
+    if std.bytes.find_byte(pb, 0u64, pb.len(), 13u8) < pb.len() { return .None }
+    let nb: [u8] = op.new
+    if std.bytes.find_byte(nb, 0u64, nb.len(), 13u8) < nb.len() { return .None }
+    let raw: Vec<u8> = match (try std.sys.Fs.read(op.path.clone())) {
+        .Ok(r) => r,
+        .Err(_) => return .None,
+    }
+    if has_any_bom(raw) { return .None }
+    if has_nul_first(raw, 8192u64) { return .None }
+    if !is_valid_utf8(raw) { return .None }
+    let rb: [u8] = raw
+    if std.bytes.find_byte(rb, 0u64, rb.len(), 13u8) < rb.len() { return .None }
+    if op.hash_prefix.len() > 0u64 {
+        let want: str = ascii_lower(op.hash_prefix.clone())
+        if !sha_hex(raw).starts_with(want) { return .None }
+    }
+    let rx: Regex = match (try re_compile(op.pattern.clone(), false)) {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    let plan: ReplPlan = match (try parse_repl(op.new.clone(), rx)) {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    let spec: (u8, i64) = match (try parse_count_spec(op.count_spec.clone())) {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    let tpl: LitTpl = match rx_literal_template(rx) {
+        .Some(t) => t,
+        .None => return .None,
+    }
+    let name_groups: Vec<u64> = Vec.new()
+    for ti0 in 0..plan.kinds.len() {
+        if plan.kinds[ti0] == 2u8 {
+            let nm0: str = plan.names[ti0].clone()
+            let g0: u64 = 0u64
+            for ni0 in 1..rx.names.len() {
+                if rx.names[ni0] == nm0 { g0 = ni0 }
+            }
+            name_groups.push(g0)
+        } else {
+            name_groups.push(0u64)
+        }
+    }
+    let hay: [u8] = raw
+    let (out, found): (std.bytes.Bytes, u64) = match (try apply_regex_lit_tpl_bytes(tpl, plan, name_groups, hay, spec)) {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    write_atomic_bytes(op.path.clone(), out.into_vec(), op.backup, op.sync, raw, true)?
+    .Some(found)
 }
 fn apply_regex_text(text: str, pattern: str, repl: str, spec: (u8, i64)) -> (str, u64) fails { Oops } {
     if pattern.len() == 0u64 {
@@ -1652,6 +1713,15 @@ fn h_regex(args: Vec<str>, ldir: LockCtx) -> u8 needs { std.sys.Fs, std.sys.Stdi
     let lk: std.os.Fd = lock_open(ldir.clone())?
     defer lock_close(move lk)
     lock_range(lk, lock_key_of(op.path.clone(), ldir.clone()))?
+    if !map_has_bool(bools, "--dry-run") {
+        match try_regex_replace_bytes(op)? {
+            .Some(found0) => {
+                out_str("${op.path}: ${found0} replacement(s) applied\n")
+                return 0u8
+            },
+            .None => (),
+        }
+    }
     let (st, found): (FileState, u64) = apply_single_opt(op, map_has_bool(bools, "--dry-run"))?
     if map_has_bool(bools, "--dry-run") {
         let diff: str = unified_diff(st.path, st.orig_text, st.current, false)

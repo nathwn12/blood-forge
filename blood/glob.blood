@@ -424,11 +424,36 @@ fn core_glob(patterns: Vec<str>, root: str) -> Vec<str> needs { std.sys.Fs } {
                 prefix_out.push("../")
             }
         }
-        let slow2: Vec<str> = lower_strs(rest)
+        let suffix_fast: bool = false
+        let suffix_lit: str = "".clone()
+        if rest.len() == 2u64 && rest[0u64] == "**" {
+            let seg1: str = rest[1u64].clone()
+            let sb: [u8] = seg1
+            if sb.len() >= 1u64 && sb[0u64] == 42u8 {
+                let litpart: str = seg1[1u64..sb.len()].clone()
+                let lb: [u8] = litpart
+                let has_meta: bool = false
+                for mb in lb {
+                    if mb == 42u8 || mb == 63u8 || mb == 91u8 || mb == 93u8 { has_meta = true }
+                }
+                if !has_meta {
+                    suffix_fast = true
+                    suffix_lit = ascii_lower(litpart)
+                }
+            }
+        }
+        let slow2: Vec<str> = if suffix_fast { Vec.new() } else { lower_strs(rest) }
         let (fulls2, rels2): (Vec<str>, Vec<str>) = walk_files(base2.clone())
         for idx7 in 0..rels2.len() {
-            let tsegs2: Vec<str> = lower_strs(rels2[idx7].clone().split("/"))
-            if glob_segs_rec(slow2.clone(), 0u64, tsegs2, 0u64) {
+            let matched7: bool = false
+            if suffix_fast {
+                let low7: str = ascii_lower(base_name(rels2[idx7].clone()))
+                matched7 = low7.ends_with(suffix_lit.clone())
+            } else {
+                let tsegs2: Vec<str> = lower_strs(rels2[idx7].clone().split("/"))
+                matched7 = glob_segs_rec(slow2.clone(), 0u64, tsegs2, 0u64)
+            }
+            if matched7 {
                 let rr: str = rels2[idx7].clone()
                 results.push("${prefix_out}${rr}")
             }
@@ -445,7 +470,88 @@ fn core_glob(patterns: Vec<str>, root: str) -> Vec<str> needs { std.sys.Fs } {
     dedup
 }
 
-fn core_grep(pattern: str, files: Vec<str>, ignore_case: bool, maxv: i64, full: bool, glob_pat: str) -> (str, u64, bool, Vec<str>) needs { std.sys.Fs } fails { Oops } {
+struct GrepFile {
+    path: str,
+    frag: str,
+    nmatches: u64,
+    skipped_it: bool,
+    err: str,
+}
+
+fn grep_skipped_file(p: str) -> GrepFile {
+    GrepFile { path: p.clone(), frag: "".clone(), nmatches: 0u64, skipped_it: true, err: "".clone() }
+}
+
+fn grep_text_tier(p: str, rx: Regex, pre_bytes: Vec<u8>, pre_fold: bool, full: bool, text: str) -> GrepFile {
+    let frag: str = "".clone()
+    let count: u64 = 0u64
+    let ls: Vec<str> = split_lines(text)
+    for i in 0..ls.len() {
+        let line: str = ls[i].clone()
+        if re_search(rx, line.clone(), pre_bytes, pre_fold) {
+            if count > 0u64 { frag.push("\n") }
+            let content: str = if full { line.clone() } else { elide_line(line) }
+            frag.push("${p}:${i + 1u64}:")
+            frag.push(content)
+            count += 1u64
+        }
+    }
+    GrepFile { path: p.clone(), frag: frag, nmatches: count, skipped_it: false, err: "".clone() }
+}
+
+fn grep_one_file(p: str, rx: Regex, pre_bytes: Vec<u8>, pre_fold: bool, lit_on: bool, lit_bytes: Vec<u8>, lit_fold: bool, lit_bol: bool, lit_eol: bool, full: bool) -> GrepFile needs { std.sys.Fs } {
+    let raw_opt: Option<Vec<u8>> = match (try std.sys.Fs.read(p.clone())) {
+        .Ok(b) => .Some(b),
+        .Err(_) => .None,
+    }
+    match raw_opt {
+        .None => GrepFile { path: p.clone(), frag: "".clone(), nmatches: 0u64, skipped_it: false, err: "".clone() },
+        .Some(raw) => {
+            let enc: EncKind = sniff_enc(raw)
+            match enc {
+                EncKind.Latin1 => grep_text_tier(p.clone(), rx, pre_bytes, pre_fold, full, latin1_decode(raw)),
+                EncKind.Utf16Le | EncKind.Utf16Be => match (try decode_raw(raw, p.clone())) {
+                    .Ok(d) => {
+                        if contains_nul_byte(d.text) {
+                            grep_skipped_file(p.clone())
+                        } else {
+                            grep_text_tier(p.clone(), rx, pre_bytes, pre_fold, full, d.text)
+                        }
+                    },
+                    .Err(_) => grep_skipped_file(p.clone()),
+                },
+                EncKind.Utf8 => {
+                    if has_nul_first(raw, 8192u64) {
+                        grep_skipped_file(p.clone())
+                    } else if lit_on {
+                        let start0: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+                        let (frag, ncount, _ntrunc): (str, u64, bool) = grep_lit_scan(raw, start0, p.clone(), lit_bytes, lit_fold, lit_bol, lit_eol, false, 0u64, 0u64, full)
+                        GrepFile { path: p.clone(), frag: frag, nmatches: ncount, skipped_it: false, err: "".clone() }
+                    } else if pre_bytes.len() > 0u64 && !pre_fold && !pre_has_break(pre_bytes) && (!has_utf8_bom(raw) || grep_raw_valid_utf8(raw)) {
+                        let start0: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
+                        let (frag, ncount, _ntrunc): (str, u64, bool) = grep_pre_scan(raw, start0, p.clone(), rx, pre_bytes.clone(), false, 0u64, 0u64, full)
+                        GrepFile { path: p.clone(), frag: frag, nmatches: ncount, skipped_it: false, err: "".clone() }
+                    } else {
+                        match (try decode_raw_enc(raw.clone(), p.clone(), enc)) {
+                            .Ok(d) => grep_text_tier(p.clone(), rx, pre_bytes, pre_fold, full, d.text),
+                            .Err(e) => GrepFile { path: p.clone(), frag: "".clone(), nmatches: 0u64, skipped_it: false, err: e.msg },
+                        }
+                    }
+                },
+            }
+        },
+    }
+}
+
+fn grep_range(files: Vec<str>, lo: u64, hi: u64, rx: Regex, pre_bytes: Vec<u8>, pre_fold: bool, lit_on: bool, lit_bytes: Vec<u8>, lit_fold: bool, lit_bol: bool, lit_eol: bool, full: bool) -> Vec<GrepFile> needs { std.sys.Fs } {
+    let out: Vec<GrepFile> = Vec.new()
+    for idx in lo..hi {
+        out.push(grep_one_file(files[idx].clone(), rx, pre_bytes, pre_fold, lit_on, lit_bytes, lit_fold, lit_bol, lit_eol, full))
+    }
+    out
+}
+
+fn core_grep(pattern: str, files: Vec<str>, ignore_case: bool, maxv: i64, full: bool, glob_pat: str) -> (str, u64, bool, Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } fails { Oops } {
     let rx: Regex = re_compile(pattern, ignore_case)?
     let files2: Vec<str> = expand_grep_paths(files, glob_pat)
     let has_cap: bool = maxv > 0i64
@@ -479,89 +585,69 @@ fn core_grep(pattern: str, files: Vec<str>, ignore_case: bool, maxv: i64, full: 
             pre_bytes = utf8_of_cps(pre_cps)
         }
     }
-    let out: str = ""
+    let results: Vec<GrepFile> = Vec.new()
+    let width: u64 = std.tasks.Tasks.width()
+    if files2.len() >= 24u64 && width > 1u64 {
+        let nchunks: u64 = if width > 16u64 { 16u64 } else { width }
+        let chunk_len: u64 = (files2.len() + nchunks - 1u64) / nchunks
+        scope {
+            let tasks: Vec<std.tasks.Task<Vec<GrepFile>, std.tasks.NoError>> = Vec.new_linear()
+            let ci: u64 = 0u64
+            while ci * chunk_len < files2.len() {
+                let lo: u64 = ci * chunk_len
+                let hi: u64 = if lo + chunk_len < files2.len() { lo + chunk_len } else { files2.len() }
+                let t = fork {
+                    grep_range(files2, lo, hi, rx, pre_bytes, pre_fold, lit_on, lit_bytes, lit_fold, lit_bol, lit_eol, full)
+                }
+                tasks.push_linear(move t)
+                ci += 1u64
+            }
+            for t in move tasks {
+                let chunk: Vec<GrepFile> = t.join_ok()
+                for gi in 0..chunk.len() {
+                    results.push(chunk[gi].clone())
+                }
+            }
+        }
+    } else {
+        for p0 in files2 {
+            let p: str = p0.clone()
+            results.push(grep_one_file(p, rx, pre_bytes, pre_fold, lit_on, lit_bytes, lit_fold, lit_bol, lit_eol, full))
+        }
+    }
+    let out: str = "".clone()
     let count: u64 = 0u64
     let truncated: bool = false
     let skipped: Vec<str> = Vec.new()
-    for p0 in files2 {
-        let p: str = p0.clone()
-        let raw_opt: Option<Vec<u8>> = match (try std.sys.Fs.read(p)) {
-            .Ok(b) => .Some(b),
-            .Err(_) => .None,
+    for gf in results {
+        if gf.err.len() > 0u64 {
+            fail Oops { msg: gf.err.clone() }
         }
-        match raw_opt {
-            .Some(raw) => {
-                let enc: EncKind = sniff_enc(raw)
-                let text_opt: Option<str> = match enc {
-                    EncKind.Latin1 => .Some(latin1_decode(raw)),
-                    EncKind.Utf16Le | EncKind.Utf16Be => match (try decode_raw(raw, p)) {
-                        .Ok(d) => {
-                            if contains_nul_byte(d.text) {
-                                skipped.push(p.clone())
-                                .None
-                            } else {
-                                .Some(d.text)
-                            }
-                        },
-                        .Err(_) => {
-                            skipped.push(p.clone())
-                            .None
-                        },
-                    },
-                    EncKind.Utf8 => {
-                        if has_nul_first(raw, 8192u64) {
-                            skipped.push(p.clone())
-                            .None
-                        } else if lit_on {
-                            let start0: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
-                            let (frag, ncount, ntrunc): (str, u64, bool) = grep_lit_scan(raw, start0, p, lit_bytes, lit_fold, lit_bol, lit_eol, has_cap, cap, count, full)
-                            out.push(frag)
-                            count = ncount
-                            if ntrunc { truncated = true }
-                            .None
-                        } else if pre_bytes.len() > 0u64 && !pre_fold && !pre_has_break(pre_bytes) && (!has_utf8_bom(raw) || grep_raw_valid_utf8(raw)) {
-                            let start0: u64 = if has_utf8_bom(raw) { 3u64 } else { 0u64 }
-                            let (frag, ncount, ntrunc): (str, u64, bool) = grep_pre_scan(raw, start0, p, rx, pre_bytes.clone(), has_cap, cap, count, full)
-                            out.push(frag)
-                            count = ncount
-                            if ntrunc { truncated = true }
-                            .None
-                        } else {
-                            match (try decode_raw_enc(raw, p, enc)) {
-                                .Ok(d) => .Some(d.text),
-                                .Err(e) => fail Oops { msg: e.msg },
-                            }
-                        }
-                    },
+        if gf.skipped_it {
+            skipped.push(gf.path.clone())
+        }
+        if gf.nmatches > 0u64 {
+            if has_cap && count >= cap {
+                truncated = true
+            } else if has_cap && gf.nmatches > cap - count {
+                let take_lines: Vec<str> = split_lines(gf.frag.clone())
+                let want: u64 = cap - count
+                for li in 0..take_lines.len() {
+                    if li >= want { break }
+                    if count > 0u64 { out.push("\n") }
+                    out.push(take_lines[li].clone())
+                    count += 1u64
                 }
-                match text_opt {
-                    .Some(text) => {
-                        let ls: Vec<str> = split_lines(text)
-                        for i in 0..ls.len() {
-                            let line: str = ls[i].clone()
-                            if re_search(rx, line, pre_bytes, pre_fold) {
-                                if has_cap && count >= cap {
-                                    truncated = true
-                                    break
-                                } else {
-                                    if count > 0u64 { out.push("\n") }
-                                    let content: str = if full { line.clone() } else { elide_line(line) }
-                                    out.push("${p}:${i + 1u64}:")
-                                    out.push(content)
-                                    count += 1u64
-                                }
-                            }
-                        }
-                    },
-                    .None => (),
-                }
-            },
-            .None => (),
+                truncated = true
+            } else {
+                if count > 0u64 && gf.frag.len() > 0u64 { out.push("\n") }
+                out.push(gf.frag.clone())
+                count += gf.nmatches
+            }
         }
     }
     (out, count, truncated, skipped)
 }
-
 fn core_run(op: Op) -> str needs { std.sys.Process } fails { Oops } {
     let cmd: std.sys.Command = if op.has_argv && op.argv.len() > 0u64 {
         let c: std.sys.Command = std.sys.command(op.argv[0u64])

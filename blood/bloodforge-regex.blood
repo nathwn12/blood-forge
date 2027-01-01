@@ -2,6 +2,6 @@ namespace bloodforge.regex
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks } {
-        bloodforge.run_tool("regex", bloodforge.all_args())
+        bloodforge.run_tool_regex(bloodforge.all_args())
     }
 }

@@ -735,6 +735,83 @@ fn write_atomic(path: str, text: str, backup: bool, sync: bool, enc: EncKind, or
     }
 }
 
+fn write_atomic_bytes(path: str, data_vec: Vec<u8>, backup: bool, sync: bool, orig_raw: Vec<u8>, has_orig: bool) -> () needs { std.sys.Fs } fails { Oops } {
+    let data: [u8] = data_vec
+    let effective: str = path.clone()
+    let eff_exists: bool = false
+    let nlink: u64 = 0u64
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(st) => {
+            if st.kind is std.sys.FileKind.Symlink {
+                effective = resolve_effective(path)?
+                match (try std.sys.Fs.stat(effective.clone())) {
+                    .Ok(st2) => {
+                        eff_exists = true
+                        nlink = st2.nlink
+                    },
+                    .Err(_) => (),
+                }
+            } else {
+                eff_exists = true
+                nlink = st.nlink
+            }
+        },
+        .Err(_) => (),
+    }
+    if backup && eff_exists {
+        let orig_owned: Vec<u8> = if has_orig { Vec.new() } else { rd_bytes(effective.clone())? }
+        let orig: [u8] = if has_orig {
+            let ob: [u8] = orig_raw
+            ob
+        } else {
+            let ob2: [u8] = orig_owned
+            ob2
+        }
+        let bp: str = "${effective}.pre-edit.bak"
+        match (try std.sys.Fs.write_atomic(bp, orig)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    }
+    if !eff_exists {
+        mkdirs_parent(effective.clone())
+    }
+    if eff_exists && nlink > 1u64 {
+        let fd: std.os.Fd = match (try std.sys.Fs.open(effective.clone(), std.sys.OpenHow.Truncate)) {
+            .Ok(f) => f,
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+        let wres: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, data)
+        let serr: str = "".clone()
+        match wres {
+            .Ok(_) => {
+                if sync {
+                    match (try std.sys.Fs.sync(fd, std.os.SyncMode.Stable)) {
+                        .Ok(_) => (),
+                        .Err(e) => serr = "$e",
+                    }
+                }
+            },
+            .Err(e) => serr = "$e",
+        }
+        std.sys.Fs.close_quiet(move fd)
+        if serr.len() > 0u64 {
+            fail Oops { msg: serr }
+        }
+        return ()
+    }
+    if sync {
+        match (try std.sys.Fs.write_durable(effective, data, std.os.SyncMode.Stable)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    } else {
+        match (try std.sys.Fs.write_atomic(effective, data)) {
+            .Ok(_) => (),
+            .Err(e) => fail Oops { msg: "$e" },
+        }
+    }
+}
 struct FileState {
     path: str,
     existed: bool,

@@ -2,6 +2,6 @@ namespace bloodforge.read
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks } {
-        bloodforge.run_tool("read", bloodforge.all_args())
+        bloodforge.run_tool_read(bloodforge.all_args())
     }
 }

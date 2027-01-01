@@ -2,6 +2,6 @@ namespace bloodforge.glob
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks } {
-        bloodforge.run_tool("glob", bloodforge.all_args())
+        bloodforge.run_tool_glob(bloodforge.all_args())
     }
 }

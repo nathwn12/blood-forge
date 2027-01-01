@@ -2,6 +2,6 @@ namespace bloodforge.write
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks } {
-        bloodforge.run_tool("write", bloodforge.all_args())
+        bloodforge.run_tool_write(bloodforge.all_args())
     }
 }
