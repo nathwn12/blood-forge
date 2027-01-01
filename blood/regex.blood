@@ -1342,7 +1342,7 @@ fn apply_regex_dig(lit: Vec<u8>, rlit: str, text: str, spec: (u8, i64)) -> (str,
     let rb: [u8] = rlit
     let nb: [u8] = lit
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
-    out.grow(n)
+    out.grow(n + n / 16u64 + 4096u64)
     let copy_from: u64 = 0u64
     let pos: u64 = 0u64
     let found: u64 = 0u64
@@ -1449,7 +1449,7 @@ fn apply_regex_lit_tpl_bytes(tpl: LitTpl, plan: ReplPlan, name_groups: Vec<u64>,
     let needle: [u8] = tpl.lit
     let plen: u64 = needle.len()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
-    out.grow(n)
+    out.grow(n + n / 16u64 + 4096u64)
     let copy_from: u64 = 0u64
     let pos: u64 = 0u64
     let found: u64 = 0u64

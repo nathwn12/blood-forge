@@ -88,3 +88,55 @@ Local A/B harness (bench fixtures/protocol, interleaved rounds, 15 reps) before 
 - Startup floor: ~1.2–2.0 ms vs Rust on the five small ops — upstream Blood 0.0.30 runtime init on Windows (evidence above). Remaining lever is a toolchain upgrade past 0.0.30 (dev carries the env-scan fix and a `PoolTasks`→`Tasks.Live` rename), which needs its own breaking-change pass; out of scope for this round.
 - `regex_replace` vs Go is a sandbox-bimodal coin flip at the median (Blood won this run's median and min); the stable statement is Blood ≈ Go ≪ Rust on this op.
 - Write tool is still 1.45 MB: `write.blood` + batch + serve are genuinely reachable from it. The `serve` op remains gate-refused on every binary including `blood-forge.exe` (pre-existing: `tool_cmds` has no `serve` entry; verified unchanged this round).
+
+## Round 3 — upstream dev toolchain attack on the startup floor + regex_replace stability (2027-01-01)
+
+Goal: beat Rust on all 8 ops (Blood already beat Go/Python 8/8 after round 2; losses were the five startup-floor ops by ~1.3–2.0 ms). This round built Blood from upstream dev source, measured the spawn floor and every documented lever, and profiled `regex_replace` after a bench run flipped to Go.
+
+### Dev toolchain bootstrap (worked first try on Windows)
+
+Cloned `https://github.com/anomalyco/blood.git` at `39173b2f35a9a2afc9846763cb263cc5e610d84d` into `S:\artifacts\blood-dev` with `-c core.autocrlf=false -c core.eol=lf -c core.symlinks=false` (per upstream `docs/windows-bootstrap.md`). Direct seed build with installed 0.0.30 worked — no IR/WSL2 detour needed:
+
+```powershell
+blood load --stage-only .
+blood build blood.drive.main -o .\blood-dev.exe
+.\blood-dev.exe build --std-store .\std-store
+$env:BLOOD_STD_STORE = (Resolve-Path .\std-store).Path
+.\blood-dev.exe build bdev.main -o .\bdev.exe
+```
+
+Fingerprints: installed `blood 0.0.30 (#29ac5249, store vintage #0a10e4f8)`; dev-built `blood 0.0.30 (#73f1c0f6, store vintage #2e62482c)` (same version number, different source/store hashes — the tree includes PR #14413 `717ac943c perf(rt): stop env scan at the first mismatching byte`, which only accelerates scans over huge non-matching env entries).
+
+### Spawn-floor measurements (interleaved, same loop, this host)
+
+Bare 48 KB probe (`pub fn main() -> u8 { 0u8 }`, no needs/provide), 51 reps, median ms:
+
+| Binary | Median |
+|---|---:|
+| Rust `editrs-read --help` | 10.92 |
+| Bare, dev toolchain | 12.40 |
+| Bare, 0.0.30 | 12.59 |
+
+Second interleaved run (41 reps, with flag variants): Rust 9.57, bare-dev 10.90, bare-0.0.30 11.29, `--frame-pointer none` 11.65, `--trap abort` 11.26, `--tune-cpu=znver3` 11.24, `--opt 0 --lto off` 11.49. Dev is ~0.2–0.4 ms under 0.0.30 (within ~2× noise) and stays ~1.3 ms over Rust. Env-heavy test (60 extra `BLOOD_*` vars, sequential — indicative only): the PR #14413 scan saves <1 ms there and ~0 ms at normal env sizes.
+
+Full-forge dev bench (5 binaries rebuilt with dev; one honest-bench run): startup_help 11.47 vs 0.0.30-same-day 11.19; read_small 10.12 vs 10.36; read_large 10.72 vs 10.47; write_small 14.00 vs 14.10; write_large 25.75 vs 27.11; regex_search 69.10 vs 67.58; regex_replace 80.16 vs 44.57 (both engines inflated by a load wave: Go 85.90 vs 47.53 same runs; ratio ≈0.93 both ways); glob_tree 11.99 vs 12.34. Within host noise — no material dev gain on any op.
+
+### Experiments that lost (measured, not kept) — round 3 floor hunt
+
+- **Dev-only build flags**: `--frame-pointer none`, `--trap abort`, `--tune-cpu=znver3`, `--opt 0 --lto off` on the bare probe — all within noise of (or worse than) dev default. CS-PGO not tried: it profiles codegen hot paths, not process spawn.
+- **Manifest**: Blood embeds a UTF-8/long-path manifest (`.rsrc`); Rust has none. C hello with/without embedded manifest: 10.30 vs 9.86 ms median (51 reps, noisy mins) — at most ~0.2–0.4 ms, not the gap. Removing it via package `ffi` ld_flags is deliberately fail-closed in upstream's validator, and it would drop UTF-8 ACP + long-path semantics — not an honest forge lever.
+- **Stack reserve** (Blood 8 MB vs Rust 2 MB): C hello linked `/STACK:8388608` vs default — identical medians (9.16 vs 9.22).
+- **`BLOOD_BACKTRACE=0`** (skips `__blood_rt_init` thread-init + exception-filter install): ±0.1 ms. IR inspection confirms that init is getenv + `rt_thread_init` + `SetUnhandledExceptionFilter`, and Blood's entry wrapper (SetErrorMode/SetThreadStackGuarantee/3×`_setmode`/fflush) costs ~0 ms (C mimic binary: 9.31 vs plain C 9.41). Bare Blood PE has no TLS callbacks; imports are the usual UCRT facades + VCRUNTIME140.
+- **Conclusion**: the residual ~1.3 ms is loader/CRT/runtime-init cost inside upstream Blood on Windows, spread over many small items (DLL facades, TLS template, CRT initializers, FLS registration, exit teardown). No single forge-controllable lever reaches it; PR #14413 was the only startup fix in the v0.0.30→dev delta besides a module-pin addition.
+
+### Why the dev toolchain was not adopted
+
+Dev renamed `std.tasks.PoolTasks` → `std.tasks.Tasks.Live` (layer). Forge stubs (5 files) fail to load under dev until renamed; renamed stubs then fail under released 0.0.30 (`unknown layer std.tasks.Tasks.Live`). Porting committed source now would make blood-forge unbuildable with the only released toolchain, for zero measured material gain. The dev-built set (built from a staged rename) passed evals 197/0 and benched equal, so the port itself is proven trivial: when a release ships `Tasks.Live`, rename the 5 stub `provide` lines. There is no toolchain pin for unreleased HEAD in `package.blood`; `scripts/build-blood.ps1 -BloodExe` already accepts an alternate compiler path for experiments.
+
+### regex_replace vs Go — profile, root cause, fix
+
+A post-round-2 honest-bench run flipped the median to Go (Blood 102.63 / Go 60.87; mins 40.14 / 42.19) under sandbox load waves, so the byte path was clock-probed in a staged copy (segments, 12 MB fixture, C: temp dir): read 8–10 ms, UTF-8/CR validate 1.1–1.7 ms, compile ~0.05 ms, SIMD find ~0.4–1.0 ms, in-loop prefix copy 3.8–5.1 ms (first-touch page faults on the fresh output arena), then a final ~5 ms inside `apply_regex_lit_tpl_bytes` after the loop. Root cause: `out.grow(n)` reserved exactly input size; the last tail push exceeded capacity by a few bytes and forced a full 12 MB realloc+copy at the very end. Write+sync segment measured 16–106 ms across reps (AV/load waves) for Blood — Go's temp+sync write has the same exposure.
+
+Fix (landed): reserve slack in both byte applies — `out.grow(n + n / 16u64 + 4096u64)` in `apply_regex_lit_tpl_bytes` and `apply_regex_dig` (`blood/regex.blood`). Reservation is lazy (grow probe ~0.02 ms); output bytes, count-guard failures, and refusal messages are unchanged. Post-fix evidence: local interleaved A/B (21 reps, fresh copies, same dir) Blood median 45.06 / Go 51.35 (mins 38.98 / 46.08); honest bench run 1 Blood 41.74 vs Go 44.95; run 2 Blood 84.03 vs Go 89.13 (both in a load wave). Blood now beats Go on regex_replace median+min in every post-fix run; absolute medians still wave with host load, so the stable claim is the ordering, not a fixed ms value. Evals stayed **197 pass / 0 fail / 6 skip**; bench parity stayed byte-identical on all ops in every run.
+
+Not pursued: streaming the replacement to the temp file instead of building the output buffer (would save the ~4 ms copy but must replicate `write_atomic_bytes` stat/symlink/hardlink/backup/durable-rename semantics exactly — parity risk disproportionate to the remaining margin), and std `Fs.read` internals (upstream).
