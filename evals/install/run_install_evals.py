@@ -206,7 +206,9 @@ def case_version(r, cd):
     home = r.home(cd)
     rc, out, err = r.install(["--version"], home)
     r.expect_rc(rc, 0, "--version", out, err)
-    check(out.strip(), "--version stdout must be non-empty")
+    package = (REPO / "blood/package.blood").read_text(encoding="utf-8")
+    version = next(line.split('"')[1] for line in package.splitlines() if line.strip().startswith("version:"))
+    check(out.strip() == f"blood-forge-install {version}", f"installer/package mismatch: {out!r}")
 
 
 def case_unknown_flag_rc2(r, cd):

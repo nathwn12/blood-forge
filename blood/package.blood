@@ -1,6 +1,6 @@
 Package {
     name: "bloodforge"
-    version: "0.2.0"
+    version: "0.2.8"
     ffi: Ffi {
         symbols: []
         windows: Link {

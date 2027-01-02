@@ -1,7 +1,7 @@
 namespace bloodforge
 
 fn inst_version() -> str {
-    "0.2.1"
+    "0.2.8"
 }
 
 fn inst_marker() -> str {
