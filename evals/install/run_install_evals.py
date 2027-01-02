@@ -169,11 +169,11 @@ class Runner:
             env["HOME"] = str(home)
         return env
 
-    def run(self, exe, args, home=None, timeout=60):
+    def run(self, exe, args, home=None, timeout=60, cwd=None):
         proc = subprocess.run(
             [str(exe)] + [str(a) for a in args],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=self.env(home), timeout=timeout, check=False,
+            env=self.env(home), timeout=timeout, check=False, cwd=cwd,
         )
         return proc.returncode, decode(proc.stdout), decode(proc.stderr)
 
@@ -434,6 +434,43 @@ def case_missing_source_rc1(r, cd):
     check((out + err).strip(), "missing-source refusal must explain itself")
 
 
+def case_missing_value_no_consume(r, cd):
+    home = r.home(cd)
+    work = cd / "cwd"
+    work.mkdir()
+    for argv in (["--home", "--all"], ["--bin-dir", "--dry-run"], ["--source", "--all"], ["--project", "--home"], ["--skill-dir", "--all"]):
+        rc, out, err = r.run(r.installer, argv, home=home, cwd=work)
+        r.expect_rc(rc, 2, f"missing value {argv}", out, err)
+        check("needs a value" in (out + err), f"{argv}: refusal must name missing value: {out + err!r}")
+    check(not any(work.iterdir()), f"missing-value refusal must not write or consume next flag: {list(work.iterdir())}")
+    rc, out, err = r.install(["--home="], home)
+    r.expect_rc(rc, 2, "--home= empty value", out, err)
+    check("--home" in (out + err) and "needs a value" in (out + err), f"empty --home= refusal: {out + err!r}")
+
+
+def case_boolean_flag_inline_value(r, cd):
+    home = r.home(cd)
+    before = snapshot(cd)
+    for argv in (["--all=true"], ["--codex=1"], ["--json=true"], ["--force=1"], ["--help=1"], ["-h=1"]):
+        rc, out, err = r.install(argv, home)
+        r.expect_rc(rc, 2, f"boolean flag with inline value {argv}", out, err)
+        check("takes no value" in (out + err), f"{argv}: refusal must name inline value: {out + err!r}")
+    check(snapshot(cd) == before, "boolean inline-value refusals must write nothing")
+
+
+def case_json_usage_error(r, cd):
+    home = r.home(cd)
+    rc, out, err = r.install(["--not-a-flag", "--json"], home)
+    r.expect_rc(rc, 2, "unknown flag --json", out, err)
+    try:
+        data = json.loads(out)
+    except ValueError as exc:
+        raise AssertionError(f"--json usage error stdout is not JSON: {exc}; got {out[:300]!r}")
+    check(isinstance(data, dict) and data.get("ok") is False and data.get("error"),
+          f"--json usage error must be ok=false with error: {data!r}")
+    check(err == "", f"--json usage error must keep stderr clean: {err[:200]!r}")
+
+
 def case_json_output(r, cd):
     home = r.home(cd)
     rc, out, err = r.install(["--all", "--json", "--home", home], home)
@@ -476,6 +513,9 @@ CASES = [
     ("version_rc0", case_version),
     ("unknown_flag_rc2", case_unknown_flag_rc2),
     ("project_missing_value_rc2", case_project_missing_value_rc2),
+    ("missing_value_no_consume_rc2", case_missing_value_no_consume),
+    ("boolean_flag_inline_value_rc2", case_boolean_flag_inline_value),
+    ("json_usage_error", case_json_usage_error),
     ("auto_detect_install", case_auto_detect),
 ]
 for _flag in ("--codex", "--opencode", "--muse", "--t3", "--agents", "--claude"):

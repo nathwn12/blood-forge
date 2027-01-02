@@ -35,6 +35,9 @@ source binaries missing — build first).
 | `help_rc0_names_targets` | `--help` rc0; usage names every target flag |
 | `version_rc0` | `--version` rc0, non-empty stdout |
 | `unknown_flag_rc2`, `project_missing_value_rc2` | usage errors are rc2 |
+| `missing_value_no_consume_rc2` | `--home --all`, `--project --home`, and empty `--home=` are rc2 and never consume the next flag or write |
+| `boolean_flag_inline_value_rc2` | no-value flags reject inline values (`--all=true`, `--help=1`) rc2 and write nothing |
+| `json_usage_error` | `--json` on a usage error emits one JSON object with `ok:false` on stdout and clean stderr |
 | `auto_detect_install` | no-arg install into a temp home with `.codex`, `.config/opencode`, `.config/muse`, `.claude` pre-created: 5 binaries byte-identical in `.blood-forge/bin`, `SKILL.md` in all five locations (incl. `.agents`), managed marker + frontmatter + bin-dir replacement correct, installed `blood-forge.exe --help` rc0 and a write/read round trip works |
 | `single_codex/opencode/muse/t3/agents/claude` | each flag writes only its own `SKILL.md` |
 | `all_targets`, `skill_dir_target`, `project_target` | `--all`, `--skill-dir <d>` (-> `<d>/blood-forge/SKILL.md`), `--project <d>` (-> `<d>/.agents/.../SKILL.md` + `AGENTS.md` block, idempotently replaced, user text before/after preserved) |

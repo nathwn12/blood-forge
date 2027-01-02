@@ -29,7 +29,7 @@ Directory for the four executables. Default: blood\dist (gitignored).
 Pass a scratch directory under S:\artifacts to keep builds out of the repo.
 
 .PARAMETER BloodExe
-Path to blood.exe. Default: C:\Users\nathan\AppData\Local\Programs\Blood\bin\blood.exe
+Path to blood.exe. Default: %LOCALAPPDATA%\Programs\Blood\bin\blood.exe when present, else blood.exe on PATH.
 
 .PARAMETER Tools
 Comma list subset of read,write,regex,glob,install (default: all five).
@@ -49,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-blood.ps1 -Out
 [CmdletBinding()]
 param(
     [string]$OutDir = "",
-    [string]$BloodExe = "C:\Users\nathan\AppData\Local\Programs\Blood\bin\blood.exe",
+    [string]$BloodExe = "",
     [string]$Tools = "read,write,regex,glob,install",
     [switch]$SkipSmoke,
     [switch]$SmokeOnly
@@ -117,8 +117,17 @@ function Invoke-BloodBuild($entry, $out) {
 }
 
 if (-not $SmokeOnly) {
-    if (-not (Test-Path -LiteralPath $BloodExe)) {
-        throw "Blood compiler not found at '$BloodExe'. Pass -BloodExe <path>."
+    if ([string]::IsNullOrWhiteSpace($BloodExe)) {
+        $localBlood = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin\blood.exe"
+        if (Test-Path -LiteralPath $localBlood) {
+            $BloodExe = $localBlood
+        } else {
+            $onPath = Get-Command blood.exe -ErrorAction SilentlyContinue
+            if ($onPath) { $BloodExe = $onPath.Source }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($BloodExe) -or -not (Test-Path -LiteralPath $BloodExe)) {
+        throw "Blood compiler not found at '$BloodExe'. Pass -BloodExe <path> or install blood 0.0.30."
     }
     $SrcDir = Join-Path $OutFull "src"
     if (Test-Path -LiteralPath $SrcDir) { Remove-Item -LiteralPath $SrcDir -Recurse -Force }
@@ -145,6 +154,8 @@ if (-not $SmokeOnly) {
         $p = Join-Path $OutFull ("blood-forge-" + $t + ".exe")
         if (-not (Test-Path -LiteralPath $p)) { throw "-SmokeOnly: binary not found at '$p'." }
     }
+    $forgeCheck = Join-Path $OutFull "blood-forge.exe"
+    if (-not (Test-Path -LiteralPath $forgeCheck)) { throw "-SmokeOnly: binary not found at '$forgeCheck'." }
 }
 
 if ($SkipSmoke) {

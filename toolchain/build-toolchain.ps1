@@ -21,10 +21,22 @@ That build took ~5 min (compiler) + ~15 s (std-store) on NECESSE.
 [CmdletBinding()]
 param(
     [string]$OutDir = 'S:\artifacts\blood-dev-mt',
-    [string]$SeedBlood = 'C:\Users\nathan\AppData\Local\Programs\Blood\bin\blood.exe',
+    [string]$SeedBlood = '',
     [string]$UpstreamCommit = '39173b2f35a9a2afc9846763cb263cc5e610d84d'
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($SeedBlood)) {
+    $localBlood = Join-Path $env:LOCALAPPDATA 'Programs\Blood\bin\blood.exe'
+    if (Test-Path -LiteralPath $localBlood) {
+        $SeedBlood = $localBlood
+    } else {
+        $onPath = Get-Command blood.exe -ErrorAction SilentlyContinue
+        if ($onPath) { $SeedBlood = $onPath.Source }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($SeedBlood) -or -not (Test-Path -LiteralPath $SeedBlood)) {
+    throw "Seed blood.exe not found. Pass -SeedBlood <path> or install blood 0.0.30."
+}
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Src = Join-Path $OutDir 'src'
 New-Item -ItemType Directory -Force $OutDir | Out-Null

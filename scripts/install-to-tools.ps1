@@ -1,9 +1,9 @@
 # install-to-tools.ps1 - sync forgers build outputs into a tools directory.
 # Copies the 4 Rust exes (rust/dist/editrs-*.exe), the 4 Go exes
-# (go/dist/edit-*.exe), the 4 Blood exes (blood/dist/blood-forge-*.exe), the
+# (go/dist/edit-*.exe), the 5 Blood exes (blood/dist/blood-forge*.exe), the
 # Python shims (python/edit-*.py) and forgers_pkg (python/forgers_pkg/*.py).
 # Pass -TargetDir "$env:USERPROFILE\.config\muse\_tools\forgers" for the
-# single harness home holding all 16 tools.
+# single harness home holding all 17 tool files.
 # Refuses (exit 1) before touching the target if any source is missing or
 # empty (forgers_pkg/__init__.py may be empty). Idempotent: same-name destinations are overwritten. Prints a
 # per-file SHA256 source==dest table. Never writes outside -TargetDir.
@@ -68,7 +68,7 @@ foreach ($m in $manifest) {
 if ($missing.Count -gt 0) {
     foreach ($line in $missing) { Write-Host "install-to-tools: $line" }
     Write-Host "install-to-tools: REFUSED - $($missing.Count) source file(s) missing or empty under $SourceRoot; target untouched: $TargetDir"
-    Write-Host "install-to-tools: build first (SKILL.md Self-install): rust\dist\editrs-*.exe, go\dist\edit-*.exe, blood\dist\blood-forge-*.exe, python\edit-*.py + python\forgers_pkg\"
+    Write-Host "install-to-tools: build first (docs/AGENT-GUIDE.md Self-install): rust\dist\editrs-*.exe, go\dist\edit-*.exe, blood\dist\blood-forge-*.exe, python\edit-*.py + python\forgers_pkg\"
     exit 1
 }
 

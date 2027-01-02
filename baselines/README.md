@@ -8,4 +8,4 @@
 
 They stay in their historical directories (see `../docs/BLOOD-FORGE-DESIGN.md` for why they were not moved). Do not add features to a baseline to make a comparison look better or worse; fixes that restore SPEC parity are welcome and must land with an eval run.
 
-Benchmarks: `python evals/bench/run_honest_bench.py --reps 15` from the repo root; results in `../BENCHMARKS.md` and `../docs/BLOOD-BENCH.md`.
+Benchmarks: `python evals/bench/run_honest_bench.py --reps 15` from the repo root; results in `../docs/reports/BENCHMARKS.md` and `../docs/BLOOD-BENCH.md`.

@@ -20,7 +20,7 @@ Seeded/deterministic: same seed -> same sequence, same digests, every run.
 'Insert' has no SPEC command; the generator expresses it as a literal
 replace of an anchor line (recorded kind 'insert', ability write).
 Divergences are never xfailed or bent to match: oracle bugs are fixed in
-oracle.py, engine bugs are reported as FINDINGs (tracked in `evals/parity-matrix.md` and `BENCHMARKS.md`).
+oracle.py, engine bugs are reported as FINDINGs (tracked in `evals/parity-matrix.md` and `docs/reports/BENCHMARKS.md`).
 """
 import argparse
 import hashlib
@@ -690,7 +690,7 @@ def run_parity():
         '`evals/go/run_go_evals.py`, `evals/blood/run_blood_evals.py` against',
         'fixtures frozen in `evals/manifest.json` (`evals/gen_fixtures.py`).',
         'Cell format: pass/fail/xfail/skip.  Tracked records: this file',
-        '(`evals/parity-matrix.md`), `evals/manifest.json`, `BENCHMARKS.md`,',
+        '(`evals/parity-matrix.md`), `evals/manifest.json`, `docs/reports/BENCHMARKS.md`,',
         '`docs/BLOOD-BENCH.md`; regenerate with the command above.',
         '',
     ]
@@ -726,7 +726,7 @@ def run_parity():
             lines.append('- %s: not run (engine binaries missing)' % eng)
     lines.append('')
     out = SCRIPT_DIR / 'parity-matrix.md'
-    out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    out.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
     print('wrote %s (ok=%s)' % (out, ok))
     print('\n'.join(lines))
     return 0 if ok else 1

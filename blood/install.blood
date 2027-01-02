@@ -352,9 +352,13 @@ pub fn run_install(args: Vec<str>) -> u8 needs { std.sys.Host } {
         let raw: str = args[i].clone()
         let b: [u8] = raw
         let eq: u64 = std.bytes.find_byte(b, 0u64, b.len(), 61u8)
-        let has_inline: bool = eq < b.len()
-        let name: str = if has_inline && raw.starts_with("-") { raw[0..eq].clone() } else { raw.clone() }
-        let inline_val: str = if has_inline && raw.starts_with("-") { raw[eq + 1u64..b.len()].clone() } else { "".clone() }
+        let has_inline: bool = eq < b.len() && raw.starts_with("-")
+        let name: str = if has_inline { raw[0..eq].clone() } else { raw.clone() }
+        let inline_val: str = if has_inline { raw[eq + 1u64..b.len()].clone() } else { "".clone() }
+        let is_boolean: bool = name == "--codex" || name == "--opencode" || name == "--muse" || name == "--t3" || name == "--agents" || name == "--claude" || name == "--all" || name == "--status" || name == "--uninstall" || name == "--dry-run" || name == "--force" || name == "--quiet" || name == "--json" || name == "--help" || name == "-h" || name == "--version"
+        if has_inline && is_boolean {
+            return inst_fail("flag ${name} takes no value", 2u8, json_pre)
+        }
         if name == "--codex" {
             want_codex = true
         } else if name == "--opencode" {
@@ -385,12 +389,20 @@ pub fn run_install(args: Vec<str>) -> u8 needs { std.sys.Host } {
             version = true
         } else if name == "--home" || name == "--bin-dir" || name == "--source" || name == "--project" || name == "--skill-dir" {
             let val: str = "".clone()
-            if has_inline && raw.starts_with("-") {
+            if has_inline {
                 val = inline_val.clone()
             } else if i + 1u64 < n {
-                val = args[i + 1u64].clone()
+                let next_raw: str = args[i + 1u64].clone()
+                let nb: [u8] = next_raw
+                if nb.len() > 0u64 && nb[0u64] == 45u8 {
+                    return inst_fail("flag ${name} needs a value", 2u8, json_pre)
+                }
+                val = next_raw
                 i += 1u64
             } else {
+                return inst_fail("flag ${name} needs a value", 2u8, json_pre)
+            }
+            if val.len() == 0u64 {
                 return inst_fail("flag ${name} needs a value", 2u8, json_pre)
             }
             if name == "--home" {

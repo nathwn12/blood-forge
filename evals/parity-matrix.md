@@ -8,7 +8,7 @@ run by `evals/rust/run_rust_evals.py`, `evals/python/run_python_evals.py`,
 `evals/go/run_go_evals.py`, `evals/blood/run_blood_evals.py` against
 fixtures frozen in `evals/manifest.json` (`evals/gen_fixtures.py`).
 Cell format: pass/fail/xfail/skip.  Tracked records: this file
-(`evals/parity-matrix.md`), `evals/manifest.json`, `BENCHMARKS.md`,
+(`evals/parity-matrix.md`), `evals/manifest.json`, `docs/reports/BENCHMARKS.md`,
 `docs/BLOOD-BENCH.md`; regenerate with the command above.
 
 | engine | read | write | regex | glob | cross | total |

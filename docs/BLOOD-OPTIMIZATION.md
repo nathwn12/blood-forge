@@ -10,14 +10,14 @@ read_small 10.121, read_large 14.603, write_small 29.731, write_large
 42.927, regex_search 80.076, regex_replace 40.441, glob_tree 10.943 ms
 (errors=0, parity True on all 7 parity-checked ops; committed run had
 elevated host-load spread on the write ops, see [BLOOD-BENCH.md](BLOOD-BENCH.md)
-and `benchmarks.json`). Eval gate:
+and `reports/benchmarks.json`). Eval gate:
 `python evals/blood/run_blood_evals.py` -> 197 pass / 0 fail /
 0 xfail / 0 xpass / 6 skip. Canonical bench toolchain: patched dev
 `blood 0.0.30 (#5d27ccc9, store vintage #2e62482c)` via
 `toolchain/build-toolchain.ps1` + `scripts/build-blood-dev.ps1`.
 Full medians, spread and pin hashes: [BLOOD-BENCH.md](BLOOD-BENCH.md)
-and [`BENCHMARKS.md`](../BENCHMARKS.md); raw data:
-[`benchmarks.json`](../benchmarks.json). The dated round entries that
+and [`BENCHMARKS.md`](reports/BENCHMARKS.md); raw data:
+[`benchmarks.json`](reports/benchmarks.json). The dated round entries that
 follow are kept intact as history; the earlier round-7 four-run variance
 note is historical, not the current committed run.
 
@@ -292,7 +292,7 @@ Integrated as `d99dea4` (io merge) and `eb36619` (query merge). Rebuilt + smoke 
 
 ### Historical post-integration honest bench (4 x 15 reps, serialized, quiet-ish host)
 
-Runs 1, 2 and 4 swept all 8 vs Rust/Go/Python; run 3 flipped only `regex_replace` to Go under a host load wave. Historical generated output at the round-7 commit = run 4 (all 8 Blood winners; errors 0; parity all True every run); superseded by the round-6 completion run in [`BENCHMARKS.md`](../BENCHMARKS.md), [`benchmarks.json`](../benchmarks.json) and [BLOOD-BENCH.md](BLOOD-BENCH.md):
+Runs 1, 2 and 4 swept all 8 vs Rust/Go/Python; run 3 flipped only `regex_replace` to Go under a host load wave. Historical generated output at the round-7 commit = run 4 (all 8 Blood winners; errors 0; parity all True every run); superseded by the round-6 completion run in [`BENCHMARKS.md`](reports/BENCHMARKS.md), [`benchmarks.json`](reports/benchmarks.json) and [BLOOD-BENCH.md](BLOOD-BENCH.md):
 
 | Op | Rust | Go | Blood | Python | Winner |
 |---|---:|---:|---:|---:|---|
@@ -305,6 +305,6 @@ Runs 1, 2 and 4 swept all 8 vs Rust/Go/Python; run 3 flipped only `regex_replace
 | regex_replace | 149.788 | 102.798 | 95.105 | 142.357 | blood |
 | glob_tree | 11.189 | 17.132 | 10.135 | 63.586 | blood |
 
-`regex_replace` is bimodal for every engine because both sides read 12 MB + stage/fsync/rename; run 3 medians were Blood 95.560 vs Go 58.853 while Blood's minimum was still lower (31.344 vs 43.219). Runs 1/2/4 Blood medians: run 1 33.018 vs Go 45.467; run 2 81.374 vs Go 143.975; run 4 95.105 vs Go 102.798. Every other category was won in all four runs. Full spread, hashes and raw runs are in `benchmarks.json`; human summary in `docs/BLOOD-BENCH.md`.
+`regex_replace` is bimodal for every engine because both sides read 12 MB + stage/fsync/rename; run 3 medians were Blood 95.560 vs Go 58.853 while Blood's minimum was still lower (31.344 vs 43.219). Runs 1/2/4 Blood medians: run 1 33.018 vs Go 45.467; run 2 81.374 vs Go 143.975; run 4 95.105 vs Go 102.798. Every other category was won in all four runs. Full spread, hashes and raw runs are in `reports/benchmarks.json`; human summary in `docs/BLOOD-BENCH.md`.
 
 Remaining gaps: `regex_replace` load sensitivity (output buffer copy + std durable write; streaming/temp rewrite deferred for parity); spawn floor now Blood-minus-Rust ~1.1 ms from patch 0002; small-op margins 0.6-1.5 ms; unified `blood-forge.exe` still constructs the pool for `run_tool("all")`; `regex_search` per-file allocations. Fresh-dest staging keeps `Clock.now()+attempt` seed (non-CSPRNG, mitigated by per-target lock + CreateNew + retry) rather than paying bcrypt on the fast path.

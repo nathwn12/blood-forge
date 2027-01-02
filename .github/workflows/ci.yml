@@ -36,6 +36,12 @@ jobs:
       - name: installer payload check
         shell: pwsh
         run: python scripts/sync-install-payload.py --check
+      - name: docs link check
+        shell: pwsh
+        run: python scripts/check-doc-links.py
+      - name: bench gate unit tests
+        shell: pwsh
+        run: python evals/test_bench_gate.py
       - name: installer evals
         shell: pwsh
         run: python evals/install/run_install_evals.py
@@ -61,7 +67,7 @@ jobs:
       - name: build rust tools
         shell: pwsh
         run: |
-          cargo build --release --manifest-path rust/Cargo.toml
+          cargo build --release --locked --manifest-path rust/Cargo.toml
           New-Item -ItemType Directory -Force rust/dist | Out-Null
           Copy-Item rust/target/release/editrs-*.exe rust/dist/ -Force
       - name: rust evals
@@ -116,3 +122,57 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python adapters/opencode/smoke_test.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: install blood 0.0.30
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'blood-0.0.30-windows-x86_64.zip'
+          Invoke-WebRequest -Uri 'https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-windows-x86_64.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'blood') -Force
+          $exe = Join-Path $env:RUNNER_TEMP 'blood\bin\blood.exe'
+          & $exe --version
+      - name: build all engines
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'blood\bin\blood.exe'
+          pwsh -NoProfile -File scripts/build-blood.ps1 -BloodExe $exe
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          New-Item -ItemType Directory -Force rust/dist | Out-Null
+          Copy-Item rust/target/release/editrs-*.exe rust/dist/ -Force
+          New-Item -ItemType Directory -Force go/dist | Out-Null
+          Push-Location go
+          go build -o dist/edit-read.exe ./cmd/edit-read
+          go build -o dist/edit-write.exe ./cmd/edit-write
+          go build -o dist/edit-regex.exe ./cmd/edit-regex
+          go build -o dist/edit-glob.exe ./cmd/edit-glob
+          Pop-Location
+      - name: differential parity
+        shell: pwsh
+        run: python evals/run_differential.py
+      - name: adversarial evals
+        shell: pwsh
+        run: python evals/run_adversarial.py --engines rust,go,blood,python
+      - name: parity matrix drift
+        shell: pwsh
+        run: |
+          python evals/run_differential.py --parity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- evals/parity-matrix.md

@@ -1,6 +1,6 @@
 # FORGERS-DESIGN — SUPERSEDED (history)
 
-> Superseded 2027-01-01 by the blood-forge rebrand: Blood is the product, Rust/Go/Python are baselines. See [docs/BLOOD-FORGE-DESIGN.md](docs/BLOOD-FORGE-DESIGN.md). Kept for history; do not implement from this file. Everything below is as of 2026-12-30: engine defaults ("Rust (default)"), `editblood-*` names, "16 tools" counts, selection tie-breaks and benchmark numbers in this file are superseded — for current state see [README.md](README.md), [SPEC.md](SPEC.md), [SKILL.md](SKILL.md) and [docs/BLOOD-BENCH.md](docs/BLOOD-BENCH.md) (round 7, 2027-01-01: Blood wins all 8 ops, 197 pass / 0 fail / 6 skip).
+> Superseded 2027-01-01 by the blood-forge rebrand: Blood is the product, Rust/Go/Python are baselines. See [BLOOD-FORGE-DESIGN.md](../BLOOD-FORGE-DESIGN.md). Kept for history; do not implement from this file. Everything below is as of 2026-12-30: engine defaults ("Rust (default)"), `editblood-*` names, "16 tools" counts, selection tie-breaks and benchmark numbers in this file are superseded — for current state see [README.md](../../README.md), [SPEC.md](../../SPEC.md), [AGENT-GUIDE.md](../AGENT-GUIDE.md) and [BLOOD-BENCH.md](../BLOOD-BENCH.md) (round 7, 2027-01-01: Blood wins all 8 ops, 197 pass / 0 fail / 6 skip).
 
 ## Original title: four-language parity design and build spec
 
