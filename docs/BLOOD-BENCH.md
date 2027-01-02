@@ -57,5 +57,5 @@ This run ran with moderate host variance, tight enough that every Blood median s
 - `python evals/install/run_install_evals.py` - **27/27 passed** (added missing-value, inline-boolean, and JSON usage-error regressions); `python scripts/sync-install-payload.py --check` ok.
 - `python evals/run_differential.py` - 4 engines x 240 ops, **0 divergences** (960 replay ops); `python evals/run_adversarial.py --engines rust,go,blood,python` - **152 pass / 0 fail**; `python evals/run_differential.py --parity` regenerated `evals/parity-matrix.md` cleanly.
 - `python evals/test_bench_gate.py` - 2/2 unit tests; `python scripts/check-doc-links.py` - ok (23 tracked Markdown files).
-- `python evals/bench/run_honest_bench.py --reps 15` on the v0.2.8 candidate working tree with `BLOOD_EXE=S:rtifactslood-dev-mtinlood.exe` and stable rustc on PATH - `errors_zero=True`, output parity all True, Blood wins 8/8.
+- `python evals/bench/run_honest_bench.py --reps 15` on the v0.2.8 candidate working tree with `BLOOD_EXE=S:/artifacts/blood-dev-mt/bin/blood.exe` and stable rustc on PATH - `errors_zero=True`, output parity all True, Blood wins 8/8.
 - Baselines: Rust rebuilt 2027-01-02 against updated `Cargo.lock`; Go binary from 2026-12-30 (unchanged source) and Python scripts timed as-is, all SHA-pinned in `reports/benchmarks.json`.

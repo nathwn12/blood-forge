@@ -55,7 +55,7 @@ class Ctx:
 
     def run(self, tool, args, inp=None, cwd=None):
         argv = list(ENGINES[self.engine][tool]) + list(args)
-        proc = subprocess.run(argv, capture_output=True, text=True,
+        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
                               input=inp, cwd=cwd, timeout=180)
         return proc.returncode, proc.stdout, proc.stderr
 
@@ -532,7 +532,7 @@ def _(ctx):
 # ---------------------------------------------------------- concurrency
 def _spawn(ctx, args):
     argv = list(ENGINES[ctx.engine]['write']) + list(args)
-    proc = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=180)
     return proc.returncode, proc.stderr.strip()[:160]
 
 

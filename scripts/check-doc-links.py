@@ -20,6 +20,8 @@ def main():
     for rel in files:
         path = ROOT / rel
         text = path.read_text(encoding='utf-8')
+        if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', text):
+            broken.append(f'{rel}: unexpected control character')
         for match in LINK.finditer(text):
             target = match.group(1).strip('<>')
             if not target or target.startswith('#') or '://' in target or target.startswith('mailto:'):
