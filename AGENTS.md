@@ -103,11 +103,7 @@ updated in-tree); Go stdlib only, no cgo; Blood no deps; Python stdlib only.
 
 The installer is a Blood-native CLI (no Inno GUI, no MCP surface) with targets `--codex`, `--opencode`, `--muse`, `--t3`, `--agents`, `--claude`, `--all`, `--project <dir>`, `--skill-dir <dir>` and options `--home`, `--bin-dir`, `--source`, `--status`, `--uninstall`, `--dry-run`, `--force`, `--quiet`, `--json`, `--help`, `--version` (exit codes 0/1/2). It rejects a missing flag value or an inline value on a no-value flag with rc2 before writing anything (never consumes the next flag as a directory). Default (no flags): auto-detect global targets, install the 5 tool binaries into `%LOCALAPPDATA%\Programs\blood-forge\bin`, and write an installable `SKILL.md` with an embedded absolute binary path into each harness skill dir (Codex `~/.agents/skills` + `~/.codex/skills`, OpenCode `~/.config/opencode/skills`, Muse `~/.config/muse/skills`, T3 `~/.agents/skills`, Claude `~/.claude/skills`), so PATH is optional. Skill files it owns carry `<!-- blood-forge-install:managed -->`; unmanaged files are never overwritten without `--force`. `--project <dir>` manages an `AGENTS.md` block between `<!-- blood-forge:begin -->` and `<!-- blood-forge:end -->`. The installer does not change the frozen SPEC command contract.
 
-Version metadata convention: `blood/package.blood` keeps `version: "0.2.0"` and
-`blood/install.blood` keeps `inst_version() = "0.2.1"` across releases; release
-identity comes from the git tag and release docs. Changing either alters
-`blood-forge-install.exe --version` behaviour — flag the owner before touching
-either constant.
+For a release, match blood/package.blood and inst_version() in blood/install.blood to the tag without its v prefix. Verify the packaged installer with --version before uploading.
 
 ## Gates (all green, or the claim names the missing lane)
 
